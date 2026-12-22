@@ -1,0 +1,54 @@
+{
+  "store_name": "테스트 카페",
+  "overall_mood": "따뜻한 조명과 빈티지 벽돌 인테리어, 크리스마스 장식이 어우러져 늦은 밤에도 차분하게 작업하고 공부하기 좋은 아늑한 카페",
+  "scenes": [
+    {
+      "image": "scene_01.jpg",
+      "description": "호박빛 펜던트 조명과 벽돌 벽이 있는 넓은 실내. 긴 원목 테이블 끝에서 한 손님이 노트북으로 작업 중이고, 앞쪽에는 검은 가죽 의자가 줄지어 놓여 있다. 왼쪽에는 큰 화분이 있다.",
+      "recommended_caption_ko": "조용히 집중하기 좋은 밤, 여기 내 자리 ✨",
+      "recommended_caption_en": "A quiet night, a cozy seat, and all the focus you need ✨",
+      "recommended_caption_ja": "静かに集中できる夜、ここが私の特等席 ✨",
+      "recommended_caption_zh": "安静专注的夜晚,这里就是我的专属座位 ✨"
+    },
+    {
+      "image": "scene_02.jpg",
+      "description": "벽돌 기둥과 유리창, 은은한 간접조명이 있는 카페 내부. 창가 소파석에 손님이 앉아 있고 창에는 네온 느낌의 파란 간판 불빛이 비친다. 화면 앞쪽에는 문서가 열린 노트북이 보인다.",
+      "recommended_caption_ko": "노트북 펴고 몰입 모드 ON 💻",
+      "recommended_caption_en": "Laptop open, focus mode ON 💻",
+      "recommended_caption_ja": "ノートPCを開いて集中モードON 💻",
+      "recommended_caption_zh": "打开电脑,专注模式ON 💻"
+    },
+    {
+      "image": "scene_03.jpg",
+      "description": "난간 너머로 청록색 불빛의 크리스마스 트리와 눈사람 장식이 보인다. 벽에는 핑크 플로이드 깃발, 빈티지 간판, 메뉴 포스터가 있다. 테이블 위에는 아이스 음료, 영수증, 크림색 패딩, 노트북 화면이 놓여 있다.",
+      "recommended_caption_ko": "크리스마스 무드 가득, 아이스 한 잔의 여유 🎄",
+      "recommended_caption_en": "Christmas vibes and an iced drink to unwind 🎄",
+      "recommended_caption_ja": "クリスマス気分いっぱい、アイスドリンクで一息 🎄",
+      "recommended_caption_zh": "满满圣诞氛围,来杯冰饮放松一下 🎄"
+    },
+    {
+      "image": "scene_04.jpg",
+      "description": "노트북 화면을 앞쪽에 두고 찍은 장면. 뒤로 빨간 산타 모자를 쓴 눈사람 장식과 반짝이는 트리, 벽면 빈티지 소품과 깃발이 보인다. 테이블 위에는 패딩과 영수증이 있다.",
+      "recommended_caption_ko": "반짝이는 트리 옆, 오늘의 작업 시작 ⛄",
+      "recommended_caption_en": "Starting today's work beside the sparkling tree ⛄",
+      "recommended_caption_ja": "きらめくツリーの横で、今日の作業スタート ⛄",
+      "recommended_caption_zh": "在闪亮的圣诞树旁,开始今天的工作 ⛄"
+    },
+    {
+      "image": "scene_05.jpg",
+      "description": "긴 원목 공용 테이블과 검은 의자가 놓인 넓은 홀. 안경 쓴 손님이 노트북으로 작업하고 있고, 테이블 위에 노란 머그컵이 보인다. 화분과 벽돌 벽, 따뜻한 펜던트 조명이 어우러진다.",
+      "recommended_caption_ko": "넓은 테이블에서 여유롭게 작업 중 ☕",
+      "recommended_caption_en": "Plenty of room to spread out and work ☕",
+      "recommended_caption_ja": "広いテーブルでゆったり作業中 ☕",
+      "recommended_caption_zh": "宽敞的大桌子,悠闲办公 ☕"
+    },
+    {
+      "image": "scene_06.jpg",
+      "description": "벽을 따라 놓인 가죽 벤치와 원목 테이블, 팔걸이 의자가 이어지는 공간. 안쪽 자리에 손님이 노란 머그컵을 두고 책을 읽거나 공부하고 있다. 유리 파티션과 펜던트 조명이 있고 벽에는 노란색 포인트 포스터가 있다.",
+      "recommended_caption_ko": "혼자만의 시간, 책 한 권과 노란 머그잔 📖",
+      "recommended_caption_en": "Me-time with a book and a yellow mug 📖",
+      "recommended_caption_ja": "ひとりの時間、本と黄色いマグカップ 📖",
+      "recommended_caption_zh": "独处时光,一本书配一只黄色马克杯 📖"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+.env
+venv/
+sample.mov
+scenes/
+*.pyc
+__pycache__/
+.DS_Store
