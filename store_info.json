@@ -1,0 +1,8 @@
+{
+  "store_name": "테스트 카페",
+  "location": "서울 성수동",
+  "category": "카페",
+  "mood": "조용하고 아늑한 밤 작업 공간",
+  "signature_menu": ["아이스 아메리카노", "시즌 디저트"],
+  "forbidden_words": ["저렴한", "가성비", "싼"]
+}

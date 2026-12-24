@@ -18,7 +18,7 @@ if lang not in ("ko", "en", "ja", "zh"):
 VIDEO_OUT = f"output_{lang}.mp4"
 CAPTION_KEY = f"recommended_caption_{lang}"
 
-# 언어별 맥북 기본 폰트 후보 (존재하는 첫 번째 폰트 자동 선택)
+# 언어별 맥북 기본 폰트 후보
 FONT_CANDIDATES = {
     "ko": [
         "/System/Library/Fonts/AppleSDGothicNeo.ttc",
@@ -66,11 +66,34 @@ segment_len = total_duration / len(scenes)
 
 W, H = 1080, 1920
 font = ImageFont.truetype(font_path, 46)
+MAX_TEXT_WIDTH = int(W * 0.78)  # 릴스 안전 영역: 좌우 여백 확보 (화면 너비의 78% 이내)
+
+# 자동 줄바꿈 함수 (글자가 길어지면 양옆으로 안 잘리게 줄바꿈)
+def wrap_text(text: str, draw: ImageDraw.ImageDraw, font: ImageFont.FreeTypeFont, max_width: int) -> str:
+    if draw.textbbox((0, 0), text, font=font)[2] <= max_width:
+        return text
+
+    # 띄어쓰기가 있는 언어(ko, en)는 단어 단위, 없는 언어(ja, zh)는 글자 단위 줄바꿈
+    units = text.split(" ") if " " in text else list(text)
+    joiner = " " if " " in text else ""
+
+    lines = []
+    current = ""
+    for u in units:
+        candidate = (current + joiner + u).strip() if current else u
+        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = u
+    if current:
+        lines.append(current)
+    return "\n".join(lines)
 
 print(f"🌐 언어: {lang.upper()} | 폰트: {Path(font_path).name}")
-print(f"🎬 영상 길이: {total_duration:.1f}초 / 장면 {len(scenes)}개 (장면당 약 {segment_len:.1f}초)")
+print(f"🎬 영상 길이: {total_duration:.1f}초 / 장면 {len(scenes)}개")
 
-# 이전 임시 폴더 정리 후 새로 생성
 if OVERLAY_DIR.exists():
     shutil.rmtree(OVERLAY_DIR)
 OVERLAY_DIR.mkdir(exist_ok=True)
@@ -78,14 +101,15 @@ OVERLAY_DIR.mkdir(exist_ok=True)
 # 3. 각 장면별 투명 자막 PNG 생성
 png_paths = []
 for i, scene in enumerate(scenes):
-    caption = scene.get(CAPTION_KEY, "").strip()
+    raw_caption = scene.get(CAPTION_KEY, "").strip()
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    bbox = draw.textbbox((0, 0), caption, font=font)
+    caption = wrap_text(raw_caption, draw, font, MAX_TEXT_WIDTH)
+    bbox = draw.multiline_textbbox((0, 0), caption, font=font, spacing=12, align="center")
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
     x = (W - tw) // 2
-    y = int(H * 0.78)
+    y = int(H * 0.72)  # 릴스 하단 캡션/UI에 가리지 않게 약간 위로 올린 안전 영역
 
     pad_x, pad_y = 32, 20
     draw.rounded_rectangle(
@@ -93,23 +117,24 @@ for i, scene in enumerate(scenes):
         radius=20,
         fill=(0, 0, 0, 160),
     )
-    draw.text((x, y), caption, font=font, fill=(255, 255, 255, 255))
+    draw.multiline_text((x, y), caption, font=font, fill=(255, 255, 255, 255), spacing=12, align="center")
 
     png_path = OVERLAY_DIR / f"cap_{lang}_{i:02d}.png"
     img.save(png_path)
     png_paths.append(png_path)
 
-# 4. ffmpeg overlay 명령어 구성 및 실행
+# 4. ffmpeg overlay 명령어 구성 (실제 start_sec ~ end_sec 타임스탬프 적용)
 inputs = ["-i", VIDEO_IN]
 for p in png_paths:
     inputs.extend(["-i", str(p)])
 
 filter_parts = [f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}[v0]"]
 prev = "v0"
-for i in range(len(png_paths)):
-    start = i * segment_len
-    end = (i + 1) * segment_len
+for i, scene in enumerate(scenes):
+    start = scene.get("start_sec", i * segment_len)
+    end = scene.get("end_sec", (i + 1) * segment_len)
     nxt = f"v{i+1}"
+    print(f"   - 장면 {i+1}: {start:.2f}초 ~ {end:.2f}초")
     filter_parts.append(
         f"[{prev}][{i+1}:v]overlay=0:0:enable='between(t,{start:.2f},{end:.2f})'[{nxt}]"
     )
@@ -133,6 +158,5 @@ try:
     subprocess.run(cmd, check=True)
     print(f"🎉 완성! '{VIDEO_OUT}' 파일이 생성되었습니다.")
 finally:
-    # 임시 PNG 폴더 자동 정리
     if OVERLAY_DIR.exists():
         shutil.rmtree(OVERLAY_DIR)

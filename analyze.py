@@ -15,54 +15,94 @@ if not api_key:
     raise ValueError("❌ .env 파일에서 ANTHROPIC_API_KEY를 찾을 수 없습니다.")
 client = Anthropic(api_key=api_key)
 
-# 2. 분석할 영상 파일 경로 (명령어 뒤에 안 적으면 기본값 sample.mov)
+# 2. 매장 정보 로드 (store_info.json)
+store_info_path = Path("store_info.json")
+if store_info_path.exists():
+    with open(store_info_path, "r", encoding="utf-8") as f:
+        store_info = json.load(f)
+else:
+    print("ℹ️ store_info.json이 없어 기본 매장 정보를 사용합니다.")
+    store_info = {
+        "store_name": "테스트 카페",
+        "location": "서울 성수동",
+        "category": "카페",
+        "mood": "트렌디한 감성",
+        "signature_menu": [],
+        "forbidden_words": []
+    }
+
+store_name = store_info.get("store_name", "매장")
+print(f"🏪 매장 정보 로드 완료: {store_name} ({store_info.get('location', '')})")
+
+# 3. 분석할 영상 파일 경로
 video_path = sys.argv[1] if len(sys.argv) > 1 else "sample.mov"
 scenes_dir = Path("scenes")
 scenes_dir.mkdir(exist_ok=True)
 
-# 이전 실행 이미지 정리
 for old_img in scenes_dir.glob("*.jpg"):
     old_img.unlink()
 
-print(f"🎬 1단계: '{video_path}' 장면 추출 중...")
+print(f"🎬 1단계: '{video_path}' 장면 추출 및 타임스탬프 계산 중...")
 scene_list = detect(video_path, ContentDetector(threshold=27.0))
 cap = cv2.VideoCapture(video_path)
+fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+total_duration = total_frames / fps
 
-image_paths = []
+scene_meta = []
+
 if len(scene_list) == 0:
-    print("ℹ️ 컷 전환이 없어 2초 간격으로 대표 이미지를 추출합니다.")
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    step = int(fps * 2)
-    for idx, frame_idx in enumerate(range(0, total_frames, step), start=1):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+    print("ℹ️ 컷 전환이 없어 2초 간격으로 대표 이미지와 시간을 추출합니다.")
+    step_sec = 2.0
+    idx = 1
+    t = 0.0
+    while t < total_duration and idx <= 6:
+        end_t = min(t + step_sec, total_duration)
+        mid_frame = int(((t + end_t) / 2) * fps)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, mid_frame)
         ret, frame = cap.read()
         if not ret:
             break
         save_path = scenes_dir / f"scene_{idx:02d}.jpg"
         cv2.imwrite(str(save_path), frame)
-        image_paths.append(save_path)
+        scene_meta.append({
+            "path": save_path,
+            "image": save_path.name,
+            "start_sec": round(t, 2),
+            "end_sec": round(end_t, 2),
+        })
+        t = end_t
+        idx += 1
 else:
-    for i, (start_time, end_time) in enumerate(scene_list, start=1):
+    for i, (start_time, end_time) in enumerate(scene_list[:6], start=1):
+        start_sec = round(start_time.get_seconds(), 2)
+        end_sec = round(end_time.get_seconds(), 2)
         mid_frame = (start_time.get_frames() + end_time.get_frames()) // 2
         cap.set(cv2.CAP_PROP_POS_FRAMES, mid_frame)
         ret, frame = cap.read()
         if ret:
             save_path = scenes_dir / f"scene_{i:02d}.jpg"
             cv2.imwrite(str(save_path), frame)
-            image_paths.append(save_path)
+            scene_meta.append({
+                "path": save_path,
+                "image": save_path.name,
+                "start_sec": start_sec,
+                "end_sec": end_sec,
+            })
 
 cap.release()
-image_paths = image_paths[:6]  # 비용 절약을 위해 최대 6장만 분석
-print(f"✅ 총 {len(image_paths)}장 추출 완료!")
+print(f"✅ 총 {len(scene_meta)}장 추출 완료!")
 
-# 3. Claude API 전송
-print(f"🤖 2단계: Claude API({len(image_paths)}장) 분석 및 다국어 자막 생성 중...")
+# 4. Claude API 전송
+print(f"🤖 2단계: Claude API({len(scene_meta)}장) 분석 및 다국어 자막 생성 중...")
 content_blocks = []
-for idx, img_path in enumerate(image_paths, start=1):
-    with open(img_path, "rb") as f:
+for idx, meta in enumerate(scene_meta, start=1):
+    with open(meta["path"], "rb") as f:
         img_b64 = base64.standard_b64encode(f.read()).decode("utf-8")
-    content_blocks.append({"type": "text", "text": f"[장면 {idx}: {img_path.name}]"})
+    content_blocks.append({
+        "type": "text",
+        "text": f"[장면 {idx}: {meta['image']} ({meta['start_sec']}초 ~ {meta['end_sec']}초)]"
+    })
     content_blocks.append({
         "type": "image",
         "source": {
@@ -72,24 +112,34 @@ for idx, img_path in enumerate(image_paths, start=1):
         },
     })
 
-prompt = """
-위 이미지들은 서울 성수동 카페 '테스트 카페'에서 촬영된 세로 홍보 영상의 장면들입니다.
+menu_text = ", ".join(store_info.get("signature_menu", [])) or "없음"
+forbidden_text = ", ".join(store_info.get("forbidden_words", [])) or "없음"
+
+prompt = f"""
+위 이미지들은 {store_info.get('location', '')} {store_info.get('category', '')} '{store_name}'에서 촬영된 세로 홍보 영상의 장면들입니다.
+
+[매장 정보]
+- 매장명: {store_name}
+- 추구 분위기: {store_info.get('mood', '')}
+- 대표 메뉴: {menu_text}
+- 자막 금지어: {forbidden_text} (절대 사용 금지)
+
 각 장면을 분석해서 아래 형식의 순수 JSON으로만 응답해 주세요. (다른 설명 문구 금지)
 
-{
-  "store_name": "테스트 카페",
+{{
+  "store_name": "{store_name}",
   "overall_mood": "영상의 전체적인 분위기 한 줄 요약",
   "scenes": [
-    {
+    {{
       "image": "scene_01.jpg",
       "description": "장면에 보이는 핵심 요소 설명",
       "recommended_caption_ko": "한국어 숏폼 자막",
       "recommended_caption_en": "English short-form caption",
       "recommended_caption_ja": "日本語のショート動画キャプション",
       "recommended_caption_zh": "中文短视频字幕"
-    }
+    }}
   ]
-}
+}}
 """
 content_blocks.append({"type": "text", "text": prompt})
 
@@ -103,7 +153,16 @@ result_text = response.content[0].text.strip()
 if result_text.startswith("```"):
     result_text = result_text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
 
-with open("result.json", "w", encoding="utf-8") as f:
-    f.write(result_text)
+# 5. AI 응답에 실제 타임스탬프(start_sec, end_sec) 병합
+parsed = json.loads(result_text)
+meta_by_name = {m["image"]: m for m in scene_meta}
+for idx, scene in enumerate(parsed.get("scenes", [])):
+    meta = meta_by_name.get(scene.get("image")) or (scene_meta[idx] if idx < len(scene_meta) else None)
+    if meta:
+        scene["start_sec"] = meta["start_sec"]
+        scene["end_sec"] = meta["end_sec"]
 
-print("🎉 완료! 'result.json' 파일이 최신 결과로 저장되었습니다.")
+with open("result.json", "w", encoding="utf-8") as f:
+    json.dump(parsed, f, ensure_ascii=False, indent=2)
+
+print("🎉 완료! 매장 정보와 실제 타임스탬프가 반영된 'result.json'이 저장되었습니다.")
