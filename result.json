@@ -1,54 +1,66 @@
 {
   "store_name": "테스트 카페",
-  "overall_mood": "따뜻한 주황빛 펜던트 조명과 붉은 벽돌 인테리어가 어우러진, 늦은 밤에도 조용히 집중하기 좋은 아늑한 스터디 카페 무드",
+  "overall_mood": "참고: 제공된 장면은 카페가 아니라 '진성 한우곱창' 곱창 식당(야간 촬영)입니다. 매장 정보와 맞지 않아 보이는 그대로 작성했습니다. 분위기는 따끈한 불판 위 곱창과 볶음밥이 이어지는 활기찬 밤 맛집 먹방 무드입니다.",
   "scenes": [
     {
       "image": "scene_01.jpg",
-      "description": "벽돌 벽과 호박색 펜던트 조명이 어우러진 넓은 카페 내부. 긴 원목 테이블에서 노트북으로 작업 중인 손님이 보이고, 앞쪽에는 검은 가죽 의자들이 놓여 있다. 왼쪽에는 큰 화분이 있다.",
-      "recommended_caption_ko": "조용히 몰입하기 좋은 밤, 여기가 내 작업실 ☕",
-      "recommended_caption_en": "A quiet night, perfect for deep focus ☕",
-      "recommended_caption_ja": "静かに集中できる夜、ここが私の作業部屋 ☕",
-      "recommended_caption_zh": "安静专注的夜晚,这里就是我的工作室 ☕"
+      "description": "밤에 촬영한 '진성 한우곱창' 간판의 건물 외관. 유리창 너머로 불빛 아래 식사하는 손님들이 보이고, 오른쪽에는 붉은 천막이 있으며 입구 앞에 사람들이 서 있습니다.",
+      "recommended_caption_ko": "불빛 따라 찾아온 밤, 곱창 한 판의 시작 🔥",
+      "recommended_caption_en": "A night out begins here — a sizzling plate of gopchang 🔥",
+      "recommended_caption_ja": "灯りに誘われた夜、コプチャン一皿のはじまり🔥",
+      "recommended_caption_zh": "循着灯光而来的夜晚，从一盘烤牛肠开始🔥",
+      "start_sec": 0.0,
+      "end_sec": 2.0
     },
     {
       "image": "scene_02.jpg",
-      "description": "노트북 화면을 앞에 두고 바라본 카페 홀. 붉은 벽돌 기둥, 간접 조명, 푸른 네온 간판 불빛, 소파 좌석과 타일 바닥이 보이며 멀리 한 손님이 앉아 있다.",
-      "recommended_caption_ko": "노트북 펴고 시작하는 나만의 밤 공부 타임 💻",
-      "recommended_caption_en": "Laptop open, my late-night study time begins 💻",
-      "recommended_caption_ja": "ノートPCを開いて始める、私だけの夜勉タイム 💻",
-      "recommended_caption_zh": "打开电脑,开启我的专属夜间学习时光 💻"
+      "description": "검은 철판 위에 곱창, 대창, 감자, 양배추, 콩나물, 김치, 부추가 둘러 담긴 모듬 곱창 한 판. 아직 굽기 전의 정갈한 모습입니다.",
+      "recommended_caption_ko": "푸짐하게 담긴 곱창 한 판, 시작 전부터 설렘 가득",
+      "recommended_caption_en": "A generously loaded gopchang pan — the excitement starts before the first bite",
+      "recommended_caption_ja": "たっぷり盛られたコプチャン、焼く前からワクワク",
+      "recommended_caption_zh": "满满一锅牛肠，开吃前就已期待满分",
+      "start_sec": 2.0,
+      "end_sec": 4.53
     },
     {
       "image": "scene_03.jpg",
-      "description": "아이스 음료와 노란 빨대, 영수증, 크림색 패딩이 놓인 테이블. 유리 난간 너머로 반짝이는 청록색 크리스마스 트리와 눈사람 장식이 보이고, 벽에는 핑크 플로이드 깃발과 빈티지 소품, 메뉴판이 걸려 있다.",
-      "recommended_caption_ko": "아이스 한 잔에 크리스마스 무드까지 🎄",
-      "recommended_caption_en": "An iced drink with a side of Christmas magic 🎄",
-      "recommended_caption_ja": "アイス一杯にクリスマス気分もプラス 🎄",
-      "recommended_caption_zh": "一杯冰饮,再加满满圣诞氛围 🎄"
+      "description": "하얀 그릇에 담긴 채소 곁들임 소스에 잘 구워진 곱창 한 점을 젓가락으로 찍는 클로즈업. 아래에는 깍두기 반찬이 보입니다.",
+      "recommended_caption_ko": "향긋한 소스에 쏙, 한 점이면 충분해요",
+      "recommended_caption_en": "One dip in the fragrant herb sauce is all it takes",
+      "recommended_caption_ja": "香り豊かなタレにちょん、ひと切れで満足",
+      "recommended_caption_zh": "蘸一下清香酱汁，一块就足够惊艳",
+      "start_sec": 4.53,
+      "end_sec": 7.07
     },
     {
       "image": "scene_04.jpg",
-      "description": "노트북 너머로 보이는 크리스마스 장식 코너. 산타 모자를 쓴 눈사람 조형물과 반짝이는 트리, 락 감성의 벽면 장식과 플래그가 어우러져 있고, 테이블 위에는 영수증과 패딩이 놓여 있다.",
-      "recommended_caption_ko": "눈사람이 응원해 주는 작업 시간 ⛄",
-      "recommended_caption_en": "Snowmen cheering me on while I work ⛄",
-      "recommended_caption_ja": "雪だるまが応援してくれる作業タイム ⛄",
-      "recommended_caption_zh": "雪人陪着我加油工作的时间 ⛄"
+      "description": "집게로 곱창을 뒤집으며 굽는 장면. 기름이 자글자글 올라오고 곱창과 콩나물, 김치, 감자가 노릇하게 익어갑니다.",
+      "recommended_caption_ko": "자글자글 익어가는 소리까지 맛있는 순간",
+      "recommended_caption_en": "Even the sizzle sounds delicious",
+      "recommended_caption_ja": "ジュージュー焼ける音までごちそう",
+      "recommended_caption_zh": "连滋滋作响的声音都那么诱人",
+      "start_sec": 7.07,
+      "end_sec": 9.6
     },
     {
       "image": "scene_05.jpg",
-      "description": "긴 원목 테이블과 검은 의자가 줄지어 있는 카페 홀. 안쪽에서 노트북으로 작업 중인 손님과 따뜻한 펜던트 조명, 화분이 보이고, 테이블 위에는 노란 머그잔이 놓여 있다. 왼쪽에는 지나가는 사람이 일부 보인다.",
-      "recommended_caption_ko": "각자의 속도로 집중하는 따뜻한 공간 ✨",
-      "recommended_caption_en": "A warm space where everyone focuses at their own pace ✨",
-      "recommended_caption_ja": "それぞれのペースで集中できる温かい空間 ✨",
-      "recommended_caption_zh": "每个人都能按自己节奏专注的温暖空间 ✨"
+      "description": "철판에 담긴 볶음밥 위에 반숙 계란프라이와 김가루가 올라간 모습. 곱창을 먹은 뒤 이어지는 마무리 메뉴입니다.",
+      "recommended_caption_ko": "마무리는 역시 볶음밥, 노른자 톡 터뜨리면 완성",
+      "recommended_caption_en": "Finish with fried rice — pop the yolk and it's perfect",
+      "recommended_caption_ja": "締めはやっぱりポックンパ、黄身を割れば完成",
+      "recommended_caption_zh": "收尾当然是炒饭，戳破蛋黄就完美了",
+      "start_sec": 9.6,
+      "end_sec": 12.13
     },
     {
       "image": "scene_06.jpg",
-      "description": "벽면을 따라 늘어선 원목 테이블과 가죽 의자가 있는 1인석 구역. 안쪽에서 한 손님이 노란 머그잔을 옆에 두고 책을 읽거나 공부 중이다. 벽에는 노란 포인트 컬러의 포스터가 있고 바닥은 회색 타일이다.",
-      "recommended_caption_ko": "혼자여서 더 편안한 구석자리 📖",
-      "recommended_caption_en": "A cozy corner seat, even better when you're solo 📖",
-      "recommended_caption_ja": "一人だからこそ落ち着く、角の席 📖",
-      "recommended_caption_zh": "一个人更自在的角落座位 📖"
+      "description": "젓가락으로 볶음밥을 크게 한 입 떠 올리고, 그 위에 빨간 깍두기 한 조각을 얹은 클로즈업. 아래 철판에는 노릇하게 눌어붙은 볶음밥이 보입니다.",
+      "recommended_caption_ko": "깍두기 한 조각 올려 한 입, 이 조합이 정답",
+      "recommended_caption_en": "A bite of fried rice topped with kkakdugi — the perfect combo",
+      "recommended_caption_ja": "カクテキをのせてひと口、この組み合わせが正解",
+      "recommended_caption_zh": "再放一块萝卜泡菜入口，这组合就是正解",
+      "start_sec": 12.13,
+      "end_sec": 14.63
     }
   ]
 }

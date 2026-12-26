@@ -15,7 +15,12 @@ if not api_key:
     raise ValueError("❌ .env 파일에서 ANTHROPIC_API_KEY를 찾을 수 없습니다.")
 client = Anthropic(api_key=api_key)
 
-# 2. 매장 정보 로드 (store_info.json)
+# 2. 실행 인자: python analyze.py [영상경로] [작업폴더(선택)]
+video_path = sys.argv[1] if len(sys.argv) > 1 else "sample.mov"
+job_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(".")
+job_dir.mkdir(parents=True, exist_ok=True)
+
+# 3. 매장 정보 로드 (store_info.json)
 store_info_path = Path("store_info.json")
 if store_info_path.exists():
     with open(store_info_path, "r", encoding="utf-8") as f:
@@ -34,10 +39,9 @@ else:
 store_name = store_info.get("store_name", "매장")
 print(f"🏪 매장 정보 로드 완료: {store_name} ({store_info.get('location', '')})")
 
-# 3. 분석할 영상 파일 경로
-video_path = sys.argv[1] if len(sys.argv) > 1 else "sample.mov"
-scenes_dir = Path("scenes")
-scenes_dir.mkdir(exist_ok=True)
+# 4. 장면 추출 (작업 폴더 안의 scenes/에 저장)
+scenes_dir = job_dir / "scenes"
+scenes_dir.mkdir(parents=True, exist_ok=True)
 
 for old_img in scenes_dir.glob("*.jpg"):
     old_img.unlink()
@@ -75,9 +79,9 @@ if len(scene_list) == 0:
         idx += 1
 else:
     for i, (start_time, end_time) in enumerate(scene_list[:6], start=1):
-        start_sec = round(start_time.get_seconds(), 2)
-        end_sec = round(end_time.get_seconds(), 2)
-        mid_frame = (start_time.get_frames() + end_time.get_frames()) // 2
+        start_sec = round(start_time.seconds, 2)
+        end_sec = round(end_time.seconds, 2)
+        mid_frame = (start_time.frame_num + end_time.frame_num) // 2
         cap.set(cv2.CAP_PROP_POS_FRAMES, mid_frame)
         ret, frame = cap.read()
         if ret:
@@ -93,7 +97,7 @@ else:
 cap.release()
 print(f"✅ 총 {len(scene_meta)}장 추출 완료!")
 
-# 4. Claude API 전송
+# 5. Claude API 전송
 print(f"🤖 2단계: Claude API({len(scene_meta)}장) 분석 및 다국어 자막 생성 중...")
 content_blocks = []
 for idx, meta in enumerate(scene_meta, start=1):
@@ -149,11 +153,11 @@ response = client.messages.create(
     messages=[{"role": "user", "content": content_blocks}],
 )
 
-result_text = response.content[0].text.strip()
+result_text = next(block.text for block in response.content if block.type == "text").strip()
 if result_text.startswith("```"):
     result_text = result_text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
 
-# 5. AI 응답에 실제 타임스탬프(start_sec, end_sec) 병합
+# 6. AI 응답에 실제 타임스탬프 병합 및 저장
 parsed = json.loads(result_text)
 meta_by_name = {m["image"]: m for m in scene_meta}
 for idx, scene in enumerate(parsed.get("scenes", [])):
@@ -162,7 +166,8 @@ for idx, scene in enumerate(parsed.get("scenes", [])):
         scene["start_sec"] = meta["start_sec"]
         scene["end_sec"] = meta["end_sec"]
 
-with open("result.json", "w", encoding="utf-8") as f:
+result_path = job_dir / "result.json"
+with open(result_path, "w", encoding="utf-8") as f:
     json.dump(parsed, f, ensure_ascii=False, indent=2)
 
-print("🎉 완료! 매장 정보와 실제 타임스탬프가 반영된 'result.json'이 저장되었습니다.")
+print(f"🎉 완료! '{result_path}' 저장됨")

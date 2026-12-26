@@ -1,0 +1,66 @@
+{
+  "store_name": "테스트 카페",
+  "overall_mood": "제공된 매장 정보(조용하고 아늑한 카페)와 달리 영상은 한우곱창집의 북적이는 밤 분위기와 지글지글 구이, 볶음밥 먹방 위주의 활기찬 맛집 영상입니다. 실제 촬영 매장 확인이 필요합니다.",
+  "scenes": [
+    {
+      "image": "scene_01.jpg",
+      "description": "밤에 촬영한 '진성 한우곱창' 간판의 외관. 유리창 너머로 불빛 아래 식사하는 손님들이 보이고, 입구 앞 붉은 천막 옆에서 사람들이 휴대폰을 들고 대기하고 있습니다.",
+      "recommended_caption_ko": "불 켜진 밤, 줄 서서 먹는 곱창집 🔥",
+      "recommended_caption_en": "Lights on at night, worth the wait for gopchang 🔥",
+      "recommended_caption_ja": "夜でも灯りがともる、並んででも食べたいホルモン店🔥",
+      "recommended_caption_zh": "夜里灯火通明，值得排队的牛肠店🔥",
+      "start_sec": 0.0,
+      "end_sec": 2.0
+    },
+    {
+      "image": "scene_02.jpg",
+      "description": "검은 돌판 냄비에 곱창, 대창, 양배추, 콩나물, 감자, 김치, 부추가 둥글게 담겨 불 위에 올라가 있는 구이 전 상태입니다.",
+      "recommended_caption_ko": "비주얼부터 합격, 푸짐한 곱창 한 판",
+      "recommended_caption_en": "A generous pot of gopchang, great from the first look",
+      "recommended_caption_ja": "見た目から合格、ボリューム満点のホルモン鍋",
+      "recommended_caption_zh": "颜值就合格，满满一锅牛肠",
+      "start_sec": 2.0,
+      "end_sec": 4.53
+    },
+    {
+      "image": "scene_03.jpg",
+      "description": "그릇에 담긴 부추무침 소스에 구운 곱창 한 점을 젓가락으로 찍어 먹는 클로즈업입니다. 옆에는 깍두기 같은 반찬이 놓여 있습니다.",
+      "recommended_caption_ko": "상큼한 소스에 쏙, 한 점 더 먹고 싶어지는 맛",
+      "recommended_caption_en": "Dip it in the fresh herb sauce, and you'll want one more bite",
+      "recommended_caption_ja": "爽やかなタレにつけて、もう一切れ食べたくなる味",
+      "recommended_caption_zh": "蘸上清爽酱汁，让人还想再来一口",
+      "start_sec": 4.53,
+      "end_sec": 7.07
+    },
+    {
+      "image": "scene_04.jpg",
+      "description": "집게로 곱창을 뒤집으며 굽는 장면입니다. 노릇하게 익은 곱창과 대창, 숙주, 양배추, 김치가 지글지글 익고 있습니다.",
+      "recommended_caption_ko": "지글지글 노릇하게, 익어가는 소리까지 맛있다",
+      "recommended_caption_en": "Sizzling and golden, even the sound is delicious",
+      "recommended_caption_ja": "ジュージュー香ばしく、焼ける音までごちそう",
+      "recommended_caption_zh": "滋滋作响烤得金黄，连声音都好吃",
+      "start_sec": 7.07,
+      "end_sec": 9.6
+    },
+    {
+      "image": "scene_05.jpg",
+      "description": "철판에 담긴 김치볶음밥 위에 반숙 계란프라이와 김가루가 올라간 마무리 메뉴입니다. 한쪽에는 곱창 조각이 섞여 있습니다.",
+      "recommended_caption_ko": "마무리는 역시 볶음밥, 계란 노른자 톡!",
+      "recommended_caption_en": "Fried rice is the perfect finish, with a runny yolk on top!",
+      "recommended_caption_ja": "締めはやっぱりチャーハン、卵黄をとろっと！",
+      "recommended_caption_zh": "收尾当然是炒饭，戳破蛋黄更满足！",
+      "start_sec": 9.6,
+      "end_sec": 12.13
+    },
+    {
+      "image": "scene_06.jpg",
+      "description": "잘 볶아진 볶음밥을 젓가락과 숟가락으로 떠서 김치 한 점을 올려 보여주는 클로즈업입니다. 바닥에는 누룽지처럼 눌어붙은 밥이 보입니다.",
+      "recommended_caption_ko": "김치 한 점 올려 크게 한입, 마무리까지 완벽",
+      "recommended_caption_en": "Top it with a piece of kimchi for a big bite, a perfect ending",
+      "recommended_caption_ja": "キムチをのせて大きく一口、締めまで完璧",
+      "recommended_caption_zh": "放上一片泡菜大口吃，完美收官",
+      "start_sec": 12.13,
+      "end_sec": 14.63
+    }
+  ]
+}
