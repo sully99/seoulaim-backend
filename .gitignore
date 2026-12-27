@@ -1,9 +1,7 @@
-.env
 venv/
-sample.mov
-scenes/
-*.pyc
 __pycache__/
+jobs/
+*.mp4
+*.MOV
+*.skill
 .DS_Store
-output*.mp4
-temp_overlays/
