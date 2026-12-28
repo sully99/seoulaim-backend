@@ -44,6 +44,8 @@
 <p id="message" role="status"></p>
 
 <section id="result" hidden>
+  <h2>자막 이어 읽기</h2>
+  <dl id="story"></dl>
   <h2>장면과 자막</h2>
   <p class="sub" id="summary"></p>
   <div id="scenes"></div>
@@ -98,6 +100,8 @@ function sceneRow(id, shots, s, title, captions) {
 function show(id, data) {
   const d = data.directive;
   $("summary").textContent = `장면 ${d["장면"].length}개, 전체 ${d["전체_길이"]}초. 상단: ${d["상단"]["제목"]}, ${d["상단"]["박스"]}. 고유번호 자리: ${d["고유번호"]["위치"]}`;
+  $("story").replaceChildren(...Object.keys(NAMES).flatMap((k) =>
+    [el("dt", NAMES[k]), el("dd", [...d["자막_문장"].map((s) => s[k]), ...(k === "ko" ? [d["클로징"]["문구"]] : [])].join(" / "))]));
   $("scenes").replaceChildren(
     ...d["장면"].map((s, i) => sceneRow(id, data.shots, s,
       `${i + 1}. ${s["역할"]} (${s["종류"]}${s["강조"] ? ", 사장님 포인트" : ""}${s["얼굴흐림_필요"] ? ", 얼굴 흐림 필요" : ""})`, s["자막_언어별"])),
