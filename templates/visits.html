@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEOULAIM 방문 인증 (내부용)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 880px; padding: 32px 16px 64px; font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #1c1c1e; background: #fff; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 32px 0 8px; }
+  p { margin: 0; } .sub { color: #6b6b70; font-size: 14px; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  select, input { width: 100%; padding: 10px 12px; border: 1px solid #c9c9ce; border-radius: 8px; font: inherit; background: #fff; }
+  button { font: inherit; font-weight: 600; margin-top: 12px; padding: 10px 16px; border: 1px solid #1c1c1e; border-radius: 8px; background: #1c1c1e; color: #fff; cursor: pointer; }
+  :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  .note { margin: 16px 0; padding: 12px 14px; border-radius: 8px; background: #f4f4f6; }
+  .table { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px 8px 0; border-top: 1px solid #e5e5ea; white-space: nowrap; } th { color: #6b6b70; font-weight: 400; border: 0; }
+</style>
+</head>
+<body>
+<h1>방문 인증 (팀 내부용)</h1>
+<p class="sub"><a href="/internal/">편집 엔진으로</a></p>
+{% if message %}<p class="note" role="status">{{ message }}</p>{% endif %}
+{% if data %}
+<form method="post">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label for="store">매장</label>
+  <select id="store" name="store">{% for id, s in stores.items() %}<option value="{{ id }}">{{ s["가게이름"] }} ({{ "PIN 있음" if id in data.pins else "PIN 없음" }})</option>{% endfor %}</select>
+  <label for="pin">직원 PIN (숫자 4자리)</label>
+  <input id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off">
+  <label for="number">고유번호 등록 (6자리)</label>
+  <input id="number" name="number" pattern="[0-9A-Za-z]{6}" maxlength="6" autocomplete="off">
+  <button>저장</button>
+</form>
+<h2>고유번호별 인증 수</h2>
+<div class="table"><table><tr><th>고유번호</th><th>매장</th><th>방문 인증</th></tr>
+{% for n in data.numbers %}<tr><td>{{ n.number }}</td><td>{{ stores.get(n.store_id, {}).get("가게이름", n.store_id) }}</td><td>{{ n.visits }}</td></tr>{% else %}<tr><td colspan="3">아직 등록한 번호가 없습니다.</td></tr>{% endfor %}</table></div>
+<h2>최근 기록</h2>
+<div class="table"><table><tr><th>일시</th><th>매장</th><th>고유번호</th><th>본 곳</th><th>언어</th><th>직원 확인</th></tr>
+{% for v in data.recent %}<tr><td>{{ v.at }}</td><td>{{ stores.get(v.store_id, {}).get("가게이름", v.store_id) }}</td><td>{{ v.number }}</td><td>{{ v.sns }}</td><td>{{ v.language }}</td><td>{{ "확정" if v.confirmed else "미확정" }}</td></tr>{% else %}<tr><td colspan="6">아직 기록이 없습니다.</td></tr>{% endfor %}</table></div>
+{% endif %}
+</body>
+</html>

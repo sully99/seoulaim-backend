@@ -3,7 +3,8 @@
   python3 make.py 지시서.json --check     빠진 곳과 위험한 문구만 점검
   python3 make.py 지시서.json --preview   보정 없이 자막 위치만 빠르게 확인 (확인_자막.png)
   python3 make.py 지시서.json             영상 출력 + 확인_완성.png
-  python3 make.py 지시서.json --only 3,5  해당 장면만 다시 보정하고 나머지는 재사용"""
+  python3 make.py 지시서.json --only 3,5  해당 장면만 다시 보정하고 나머지는 재사용
+  python3 make.py 지시서.json --lang en   자막_언어별에 있는 언어(ko, en, ja, zh)로 만든다. 장면은 재사용한다"""
 import hashlib
 import json
 import math
@@ -38,11 +39,25 @@ def make_clip(s, path, out, sec):
 
 
 # ---------- 지시서 읽기와 점검 ----------
-def load(path):
+def translate(d, lang):
+    """지시서의 자막, 상단 박스, 클로징을 그 언어로 바꾼다."""
+    for s in d["장면"]:
+        s["자막"] = [[w, c[1]] for w, c in zip(s["자막_언어별"][lang], s["자막"])]
+    d["상단"]["박스"] = d["상단"]["박스_언어별"][lang]
+    d["클로징"]["문구"] = d["클로징"]["문구_언어별"][lang]
+    d["클로징"]["가게이름"] = d["클로징"]["가게이름_언어별"][lang]
+    name, ext = os.path.splitext(d["출력"])
+    d["출력"] = f"{name}_{lang}{ext}"
+
+
+def load(path, lang="ko"):
     d = json.load(open(path, encoding="utf-8"))
+    if lang != "ko":
+        translate(d, lang)
     base = os.path.join(os.path.dirname(os.path.abspath(path)), d["입력"].get("영상_폴더", ""))
     st = dict(text.STYLE)
     st.update({k: v for k, v in d.get("스타일", {}).items() if k in st})
+    text.use(lang, st)
     sc = [s for s in d["장면"] if s.get("사용", True)]
     err, warn = [], []
     if not sc:
@@ -123,8 +138,9 @@ def sheet(ims, path, cols=9, cw=230):
 def main():
     args = sys.argv[1:]
     only = args[args.index("--only") + 1] if "--only" in args else None
+    lang = args[args.index("--lang") + 1] if "--lang" in args else "ko"
     path = next(a for a in args if a.endswith(".json"))
-    d, sc, st, err, warn = load(path)
+    d, sc, st, err, warn = load(path, lang)
     for x in dict.fromkeys(warn):
         print("확인:", x)
     if err:
@@ -137,6 +153,10 @@ def main():
     here = os.path.dirname(os.path.abspath(path))
     hd = text.header(d["상단"].get("제목"), d["상단"].get("박스"), st)
     cl = text.closing(d["클로징"]["문구"], d["클로징"]["가게이름"], st)
+    code = d.get("고유번호", {})
+    if code.get("번호"):     # 번호는 클로징까지 계속 떠 있다
+        mark = text.number(code["번호"], code["위치"])
+        hd, cl = Image.alpha_composite(hd, mark), Image.alpha_composite(cl, mark)
     if "--preview" in args:
         out = []
         ims = [text.caption(c, b, st=st) for _, _, c, b, _ in caps]
@@ -156,7 +176,8 @@ def main():
     os.makedirs(tmp, exist_ok=True)
     clips = []
     for i, s in enumerate(sc + [d["클로징"]], 1):
-        key = {k: v for k, v in s.items() if k not in ("자막", "자막위치", "역할", "고르는_기준", "문구", "가게이름", "감상평_번호", "사용")}
+        key = {k: v for k, v in s.items() if k not in ("자막", "자막위치", "역할", "고르는_기준", "문구", "가게이름", "감상평_번호", "사용",
+                                                   "자막_언어별", "문구_언어별", "가게이름_언어별")}
         p = os.path.join(tmp, hashlib.md5(json.dumps(key, sort_keys=True).encode()).hexdigest()[:12] + ".mp4")
         if not os.path.exists(p) or (only and str(i) in only.split(",")):
             z = make_clip(s, s["_path"], p + ".part.mp4", s["_sec"])

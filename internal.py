@@ -1,7 +1,9 @@
-"""팀 내부용 편집 엔진 웹: 영상과 매장을 고르면 편집 지시서를 만들어 보여 준다. 주소는 /internal"""
+"""팀 내부용 편집 엔진 웹: 영상과 매장을 고르면 편집 지시서를 만들고, 그 지시서로 완성 영상을 만든다. 주소는 /internal"""
 import hmac
 import json
 import os
+import random
+import re
 import subprocess
 import sys
 import threading
@@ -9,10 +11,15 @@ import time
 import uuid
 from datetime import datetime
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, send_from_directory
+import psycopg
+import visits
 from common import WORK_LOCK, InputError, clean, save_status, save_videos
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JOBS = os.path.join(HERE, "internal_jobs")
+MAKE = os.path.join(HERE, "skill_extracted", "matjip-bold-shortform", "scripts", "make.py")
+LANGUAGES = {"ko": "한국어", "en": "영어", "ja": "일본어", "zh": "중국어"}
+START_LOCK = threading.Lock()
 LOST_AFTER = 15 * 60    # 이만큼 소식이 없으면 서버가 꺼졌다 켜진 것으로 본다
 
 internal = Blueprint("internal", __name__, url_prefix="/internal")
@@ -21,6 +28,11 @@ internal = Blueprint("internal", __name__, url_prefix="/internal")
 def stores():
     with open(os.path.join(HERE, "stores.json"), encoding="utf-8") as f:
         return json.load(f)
+
+
+def form_token():
+    """우리 화면에서 보낸 양식인지 확인하는 값"""
+    return hmac.new(os.environ["INTERNAL_PASSWORD"].encode(), b"visits form", "sha256").hexdigest()
 
 
 @internal.before_request
@@ -33,7 +45,8 @@ def team_only():
     if not auth or not hmac.compare_digest((auth.password or "").encode(), password.encode()):
         return Response("비밀번호가 필요합니다.", 401, {"WWW-Authenticate": 'Basic realm="seoulaim", charset="UTF-8"'}, mimetype="text/plain")
     # 다른 사이트가 로그인된 팀원의 브라우저로 몰래 요청하는 것을 막는다
-    if request.method == "POST" and request.headers.get("X-Seoulaim") != "internal":
+    if request.method == "POST" and request.headers.get("X-Seoulaim") != "internal" and not (
+            request.path == "/internal/visits" and hmac.compare_digest(request.form.get("token", ""), form_token())):
         return jsonify({"error": "이 화면에서 보낸 요청이 아닙니다."}), 403
 
 
@@ -70,16 +83,23 @@ def start():
     except InputError as e:
         return jsonify({"error": str(e)}), 400
     with open(os.path.join(job_dir, "job.json"), "w", encoding="utf-8") as f:
-        json.dump({"store": store, "reviews": reviews, "videos": videos}, f, ensure_ascii=False)
+        json.dump({"store_id": request.form["store"], "store": store, "reviews": reviews, "videos": videos}, f, ensure_ascii=False)
     save_status(job_dir, state="running", step="앞선 작업을 기다리는 중")
     threading.Thread(target=run, args=(job_dir, current_app.logger), daemon=True).start()
     return jsonify({"job_id": job_id}), 202
 
 
-@internal.get("/jobs/<job_id>")
-def status(job_id):
-    path = os.path.join(JOBS, os.path.basename(job_id), "status.json")
-    if not os.path.exists(path):
+def job_file(job_id, name):
+    """작업 폴더 안의 파일 경로. 없으면 404."""
+    path = os.path.join(JOBS, job_id, name)
+    if not re.fullmatch(r"\w+", job_id) or not os.path.exists(path):
+        abort(404)
+    return path
+
+
+def progress(job_id, name):
+    path = os.path.join(JOBS, job_id, name + ".json")
+    if not re.fullmatch(r"\w+", job_id) or not os.path.exists(path):
         return jsonify({"state": "failed", "error": "작업을 찾을 수 없습니다. 서버가 다시 시작됐을 수 있으니 다시 만들어 주세요."}), 404
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -89,8 +109,121 @@ def status(job_id):
     return Response(json.dumps(data, ensure_ascii=False), mimetype="application/json")
 
 
+@internal.get("/jobs/<job_id>")
+def status(job_id):
+    return progress(job_id, "status")
+
+
 @internal.get("/jobs/<job_id>/photos/<name>")
 def photo(job_id, name):
-    if job_id != os.path.basename(job_id):
+    return send_from_directory(os.path.dirname(job_file(job_id, "사진")) + "/사진", name)
+
+
+def render(job_dir, languages, logger):
+    """언어마다 영상을 하나씩 만든다. 장면 보정은 첫 언어에서 한 번만 하고 나머지는 자막만 바꾼다."""
+    directive = os.path.join(job_dir, "directive.json")
+    with open(directive, encoding="utf-8") as f:
+        scenes = len(json.load(f)["장면"]) + 1
+    log_path = os.path.join(job_dir, "render.log")
+    try:
+        while not WORK_LOCK.acquire(timeout=60):     # 앞선 영상이 길어져도 끊긴 것으로 보이지 않게 한다
+            save_status(job_dir, "render", state="running", step="앞선 작업을 기다리는 중")
+        try:
+            for lang in languages:
+                with open(log_path, "w", encoding="utf-8") as log:
+                    p = subprocess.Popen([sys.executable, MAKE, directive, "--lang", lang], stdout=log, stderr=subprocess.STDOUT)
+                while p.poll() is None:
+                    with open(log_path, encoding="utf-8", errors="replace") as f:
+                        made = len(re.findall(r"^  \d+\. ", f.read(), re.M))
+                    step = f"장면 {made + 1}/{scenes} 다듬는 중" if lang == languages[0] and made < scenes else f"{LANGUAGES[lang]} 자막을 입히는 중"
+                    save_status(job_dir, "render", state="running", step=step)
+                    time.sleep(2)
+                if p.returncode:
+                    with open(log_path, encoding="utf-8", errors="replace") as f:
+                        raise RuntimeError(f.read()[-3000:])
+        finally:
+            WORK_LOCK.release()
+        save_status(job_dir, "render", state="done", languages=languages)
+    except Exception:
+        logger.exception("내부용 영상 제작 실패: %s", job_dir)
+        save_status(job_dir, "render", state="failed", error="영상을 만들지 못했습니다. 서버 로그를 확인해 주세요.")
+
+
+@internal.post("/jobs/<job_id>/videos")
+def start_videos(job_id):
+    """{"languages": ["ko", "en"], "number": "123456"}. number가 비면 새로 만든다."""
+    path = job_file(job_id, "directive.json")
+    job_dir = os.path.dirname(path)
+    body = request.get_json(silent=True) or {}
+    languages = [k for k in LANGUAGES if k in (body.get("languages") or [])]
+    if not languages:
+        return jsonify({"error": "언어를 하나 이상 골라 주세요."}), 400
+    number = str(body.get("number") or "").strip().upper() or f"{random.SystemRandom().randrange(1, 10**6):06d}"
+    if not re.fullmatch(r"[0-9A-Z]{6}", number):
+        return jsonify({"error": "고유번호는 숫자와 영문 6자리입니다."}), 400
+    with open(os.path.join(job_dir, "job.json"), encoding="utf-8") as f:
+        store_id = json.load(f)["store_id"]
+    try:
+        if not visits.add_number(number, store_id):
+            return jsonify({"error": "이미 다른 매장에서 쓰는 고유번호입니다."}), 409
+        registered = True
+    except (visits.NoDatabase, psycopg.Error):
+        registered = False      # DB가 없어도 영상은 만들 수 있다. 번호는 나중에 방문 인증 화면에서 등록한다.
+    with START_LOCK:
+        now = os.path.join(job_dir, "render.json")
+        if os.path.exists(now):
+            with open(now, encoding="utf-8") as f:
+                data = json.load(f)
+            if data["state"] == "running" and time.time() - data["time"] <= LOST_AFTER:
+                return jsonify({"error": "이미 만들고 있습니다."}), 409
+        with open(path, encoding="utf-8") as f:
+            directive = json.load(f)
+        directive["고유번호"]["번호"] = number
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(directive, f, ensure_ascii=False, indent=2)
+        save_status(job_dir, "render", state="running", step="앞선 작업을 기다리는 중")
+    threading.Thread(target=render, args=(job_dir, languages, current_app.logger), daemon=True).start()
+    return jsonify({"number": number, "registered": registered}), 202
+
+
+@internal.get("/jobs/<job_id>/videos")
+def video_status(job_id):
+    return progress(job_id, "render")
+
+
+@internal.get("/jobs/<job_id>/videos/<lang>")
+def video(job_id, lang):
+    if lang not in LANGUAGES:
         abort(404)
-    return send_from_directory(os.path.join(JOBS, job_id, "사진"), name)
+    with open(job_file(job_id, "directive.json"), encoding="utf-8") as f:
+        name, ext = os.path.splitext(json.load(f)["출력"])
+    name += ext if lang == "ko" else f"_{lang}{ext}"
+    return send_from_directory(os.path.dirname(job_file(job_id, name)), name, as_attachment="download" in request.args)
+
+
+@internal.route("/visits", methods=["GET", "POST"])
+def visit_page():
+    """운영자 페이지(M2)가 생기기 전까지 PIN과 고유번호를 넣고 기록을 보는 화면"""
+    message, data = "", None
+    try:
+        if request.method == "POST":
+            store_id, pin, number = (request.form.get(k, "").strip() for k in ("store", "pin", "number"))
+            number = number.upper()
+            if store_id not in stores() or (pin and not re.fullmatch(r"[0-9]{4}", pin)) or (number and not re.fullmatch(r"[0-9A-Z]{6}", number)):
+                message = "PIN은 숫자 4자리, 고유번호는 숫자와 영문 6자리입니다."
+            else:
+                done = []
+                if pin:
+                    visits.set_pin(store_id, pin)
+                    done.append("PIN을 저장했습니다.")
+                if number:
+                    done.append(f"고유번호 {number}를 등록했습니다." if visits.add_number(number, store_id)
+                                else f"{number}는 이미 다른 매장에서 쓰는 번호입니다.")
+                message = " ".join(done) or "PIN이나 고유번호를 적어 주세요."
+        data = visits.overview()
+    except visits.NoDatabase:
+        message = "아직 데이터베이스가 연결되지 않았습니다. 서버에 DATABASE_URL을 넣어 주세요."
+    except psycopg.Error as e:
+        current_app.logger.error("방문 인증 DB 오류: %s", e)
+        message = "데이터베이스에 연결하지 못했습니다. DATABASE_URL을 확인해 주세요."
+    return render_template("visits.html", stores=stores(), data=data, message=message, token=form_token())

@@ -55,9 +55,9 @@ def save_videos(uploads, folder):
     return saved
 
 
-def save_status(job_dir, **status):
-    """내부용 작업의 진행 상태를 화면이 읽을 파일로 남긴다."""
-    tmp = os.path.join(job_dir, "status.tmp")
+def save_status(job_dir, name="status", **status):
+    """내부용 작업의 진행 상태를 화면이 읽을 파일로 남긴다. 지시서는 status, 영상은 render."""
+    tmp = os.path.join(job_dir, name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({**status, "time": time.time()}, f, ensure_ascii=False)
-    os.replace(tmp, os.path.join(job_dir, "status.json"))
+    os.replace(tmp, os.path.join(job_dir, name + ".json"))

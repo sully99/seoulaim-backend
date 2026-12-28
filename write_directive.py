@@ -20,14 +20,19 @@ def main(job_dir):
     shots = find_shots(job["videos"], os.path.join(job_dir, "영상"), photos)
     save_status(job_dir, state="running", step=f"Claude가 장면 {len(shots)}개를 보고 지시서를 쓰는 중")
     answer, broken = ask(store, reviews, shots, photos,
-                         on_retry=lambda: save_status(job_dir, state="running", step="말이 끊긴 자막이 있어 Claude가 고쳐 쓰는 중"))
+                         on_retry=lambda: save_status(job_dir, state="running", step="어색한 곳이 있어 Claude가 고쳐 쓰는 중"))
     directive = build(answer, store, reviews, shots)
+    faces = [str(i) for i, s in enumerate(directive["장면"], 1) if s["얼굴흐림_필요"]]
+    faces += ["클로징"] if directive["클로징"]["얼굴흐림_필요"] else []
     path = os.path.join(job_dir, "directive.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(directive, f, ensure_ascii=False, indent=2)
     # 영상으로 만들 수 있는 지시서인지 make.py의 점검을 그대로 돌린다
     check = subprocess.run([sys.executable, MAKE, path, "--check"], capture_output=True, text=True)
-    notes = [f"자막: {x}" for x in broken] + [x for x in (check.stdout + check.stderr).splitlines() if x.startswith(("확인:", "- "))]
+    notes = [f"고칠 곳: {x}" for x in broken]
+    if faces:
+        notes.append(f"얼굴을 흐려야 하는 장면: {', '.join(faces)}. 아직 자동으로 흐려지지 않으니 올리기 전에 확인해 주세요.")
+    notes += [x for x in (check.stdout + check.stderr).splitlines() if x.startswith(("확인:", "- "))]
     save_status(job_dir, state="done", shots=shots, directive=directive, renderable=check.returncode == 0, notes=notes)
 
 
