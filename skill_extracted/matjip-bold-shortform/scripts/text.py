@@ -15,8 +15,6 @@ SHADOWS = ((16, 2, 1.45), (5, 3, 0.94))   # (흐림, 아래로 밀기, 농도)
 MAX_W = 0.90
 KOREAN = TALK
 LANGUAGES = {"ko": None, "en": (TALK, -0.01), "ja": (os.path.join(F, "NotoSansJP-Bold.otf"), 0), "zh": (os.path.join(F, "NotoSansSC-Bold.otf"), 0)}
-NUMBER = {"왼쪽 아래": 60, "오른쪽 아래": 160}   # 화면 가장자리에서 띄우는 거리. 오른쪽은 SNS 앱의 버튼 자리라 더 띄운다
-NUMBER_Y = 1420                                # 이보다 아래는 SNS 앱의 설명 글에 가려진다
 
 
 def use(lang, st):
@@ -89,14 +87,14 @@ def header(title, box, st=STYLE):
     return im
 
 
-def number(code, place):
-    """영상에 넣는 고유번호. 관광객이 매장에서 이 번호를 입력한다."""
+def number(code):
+    """영상에 넣는 고유번호. 관광객이 매장에서 이 번호를 입력한다. 화면 오른쪽 맨 아래에 둔다."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     f = ImageFont.truetype(KOREAN, 40)
     line = f"SEOULAIM {code}"
-    w = f.getlength(line)
-    x = NUMBER[place] if place.startswith("왼쪽") else W - NUMBER[place] - w
-    d.rounded_rectangle((x - 18, NUMBER_Y - 32, x + w + 18, NUMBER_Y + 32), 10, fill=(24, 20, 16, 170))
-    d.text((x, NUMBER_Y), line, font=f, fill=(255, 255, 255, 255), anchor="lm")
+    right, bottom = W - 30, H - 30
+    left = right - f.getlength(line) - 36
+    d.rounded_rectangle((left, bottom - 64, right, bottom), 10, fill=(24, 20, 16, 170))
+    d.text((left + 18, bottom - 32), line, font=f, fill=(255, 255, 255, 255), anchor="lm")
     return im
