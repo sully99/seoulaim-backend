@@ -17,7 +17,6 @@ SKILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill_extracte
 MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 LANGS = ("ko", "en", "ja", "zh")
 KINDS = {"food": "음식", "exterior": "가게 전경", "interior": "내부", "people": "사람", "other": "기타"}
-PLACES = {"bottom_left": "왼쪽 아래", "bottom_right": "오른쪽 아래"}
 CAPTION_HEIGHT = {"middle": None, "top": 0.274, "bottom": 0.68}
 SHOT_SECONDS = (0.8, 1.6)     # 자막 한 조각의 길이
 CLOSING_SECONDS = 2.8
@@ -48,7 +47,6 @@ SCHEMA = obj(
     )),
     closing_shot=INTEGER, closing_blur_faces=BOOLEAN,
     unused=arr(obj(shot=INTEGER, reason=TEXT)),
-    code_position={"type": "string", "enum": list(PLACES)},
 )
 
 RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏폼의 편집자입니다.
@@ -91,7 +89,6 @@ RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏
 - caption_position: 정해진 자리는 middle이고 영상 내내 같은 자리에 있어야 읽기 편합니다. 가운데가 흰 표지판이나 흰 접시로 덮여 흰 글씨가 묻히는 장면만 top이나 bottom으로 옮깁니다. 음식을 가린다는 이유로는 옮기지 않습니다.
 - top_box: 화면 위에 계속 떠 있는 한 줄. 가장 강한 사실 하나와 지역 또는 업종. ko는 22자 이하, en은 34자 이하, ja와 zh는 18자 이하.
 - closing_shot: 간판이 가장 잘 보이는 장면. 없으면 아래 순서대로 고릅니다. closing_blur_faces는 그 장면에서 얼굴을 알아볼 수 있으면 true.
-- code_position: 고유번호를 넣을 자리. 자막, 음식, 간판을 가장 덜 가리는 아래쪽 구석. 위쪽은 제목이 있어 쓰지 않습니다.
 
 아래 규칙의 예문은 곱창집의 것입니다. 말투만 참고하고, 이 가게의 정보와 사진에 있는 것만 씁니다.
 아래는 기획이 정한 규칙입니다. 방식, 확대, 시작, 끝처럼 여기서 묻지 않는 값은 서버가 정합니다.
@@ -236,7 +233,7 @@ def build(answer, store, reviews, shots):
         "클로징": {**source(closing, CLOSING_SECONDS), "초": CLOSING_SECONDS, "문구": CLOSING["ko"], "문구_언어별": CLOSING,
                  "가게이름": f"{store['지역']} <{store['가게이름']}>",
                  "가게이름_언어별": {k: f"{store['지역' if k == 'ko' else '지역_영문']} <{store['가게이름']}>" for k in LANGS}, "얼굴흐림_필요": answer["closing_blur_faces"]},
-        "고유번호": {"위치": PLACES[answer["code_position"]], "시작": 0, "끝": total},
+        "고유번호": {"위치": "오른쪽 아래", "시작": 0, "끝": total},
         "쓰지_않은_장면": [{"장면_번호": u["shot"], "이유": clean(u["reason"])} for u in answer["unused"] if u["shot"] in by_number],
         "소리": {"배경음악": False, "지글지글": False},     # 음악은 SNS에 올릴 때 고른다 (M3 명세)
         "출력": re.sub(r'[\\/:*?"<>|]', "_", store["가게이름"]) + "_숏폼.mp4",

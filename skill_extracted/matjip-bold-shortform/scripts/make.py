@@ -155,7 +155,7 @@ def main():
     cl = text.closing(d["클로징"]["문구"], d["클로징"]["가게이름"], st)
     code = d.get("고유번호", {})
     if code.get("번호"):     # 번호는 클로징까지 계속 떠 있다
-        mark = text.number(code["번호"], code["위치"])
+        mark = text.number(code["번호"])
         hd, cl = Image.alpha_composite(hd, mark), Image.alpha_composite(cl, mark)
     if "--preview" in args:
         out = []
