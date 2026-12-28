@@ -30,7 +30,7 @@
 </head>
 <body>
 <h1>편집 엔진 (팀 내부용)</h1>
-<p class="sub">영상과 매장을 고르면 장면을 나누고 Claude가 편집 지시서를 씁니다.</p>
+<p class="sub">영상과 매장을 고르면 장면을 나누고 Claude가 편집 지시서를 씁니다. <a href="/internal/visits">방문 인증 보기</a></p>
 
 <form id="form">
   <label for="store">매장</label>
@@ -158,7 +158,7 @@ $("render").addEventListener("submit", async (e) => {
   say("시작하는 중...", false, where);
   try {
     const languages = [...document.querySelectorAll("[name=lang]:checked")].map((x) => x.value);
-    const { number } = await call(`/internal/jobs/${id}/videos`, {
+    const { number, registered } = await call(`/internal/jobs/${id}/videos`, {
       method: "POST", headers: { "X-Seoulaim": "internal", "Content-Type": "application/json" },
       body: JSON.stringify({ languages, number: $("number").value }) });
     $("number").value = number;
@@ -172,7 +172,7 @@ $("render").addEventListener("submit", async (e) => {
         el("a", `${NAMES[k]} 영상 내려받기`, { href: url + "?download=1" }));
       return box;
     }));
-    say(`완성됐습니다. 고유번호는 ${number}입니다. 서버가 다시 시작되면 영상이 지워지니 바로 내려받아 주세요.`, false, where);
+    say(`완성됐습니다. 고유번호는 ${number}입니다. 서버가 다시 시작되면 영상이 지워지니 바로 내려받아 주세요.${registered ? "" : " 데이터베이스가 없어 이 번호는 방문 인증에 등록되지 않았습니다."}`, false, where);
   } catch (err) {
     say(err.message, true, where);
   } finally {

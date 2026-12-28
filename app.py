@@ -8,11 +8,13 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from common import WORK_LOCK, InputError, clean, save_videos
 from internal import internal
+from visits import visits
 
 app = Flask(__name__)
 # 모든 프론트엔드 도메인에서의 API 요청 허용 (배포 후 필요 시 Vercel 주소로 제한 가능)
 CORS(app)
 app.register_blueprint(internal)
+app.register_blueprint(visits)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 JOBS_DIR = os.path.join(BASE_DIR, "jobs")

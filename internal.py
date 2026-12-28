@@ -11,6 +11,8 @@ import time
 import uuid
 from datetime import datetime
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, send_from_directory
+import psycopg
+import visits
 from common import WORK_LOCK, InputError, clean, save_status, save_videos
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +30,11 @@ def stores():
         return json.load(f)
 
 
+def form_token():
+    """우리 화면에서 보낸 양식인지 확인하는 값"""
+    return hmac.new(os.environ["INTERNAL_PASSWORD"].encode(), b"visits form", "sha256").hexdigest()
+
+
 @internal.before_request
 def team_only():
     """Claude 사용료가 나가는 화면이라 비밀번호가 없으면 아예 열지 않는다."""
@@ -38,7 +45,8 @@ def team_only():
     if not auth or not hmac.compare_digest((auth.password or "").encode(), password.encode()):
         return Response("비밀번호가 필요합니다.", 401, {"WWW-Authenticate": 'Basic realm="seoulaim", charset="UTF-8"'}, mimetype="text/plain")
     # 다른 사이트가 로그인된 팀원의 브라우저로 몰래 요청하는 것을 막는다
-    if request.method == "POST" and request.headers.get("X-Seoulaim") != "internal":
+    if request.method == "POST" and request.headers.get("X-Seoulaim") != "internal" and not (
+            request.path == "/internal/visits" and hmac.compare_digest(request.form.get("token", ""), form_token())):
         return jsonify({"error": "이 화면에서 보낸 요청이 아닙니다."}), 403
 
 
@@ -75,7 +83,7 @@ def start():
     except InputError as e:
         return jsonify({"error": str(e)}), 400
     with open(os.path.join(job_dir, "job.json"), "w", encoding="utf-8") as f:
-        json.dump({"store": store, "reviews": reviews, "videos": videos}, f, ensure_ascii=False)
+        json.dump({"store_id": request.form["store"], "store": store, "reviews": reviews, "videos": videos}, f, ensure_ascii=False)
     save_status(job_dir, state="running", step="앞선 작업을 기다리는 중")
     threading.Thread(target=run, args=(job_dir, current_app.logger), daemon=True).start()
     return jsonify({"job_id": job_id}), 202
@@ -153,6 +161,14 @@ def start_videos(job_id):
     number = str(body.get("number") or "").strip().upper() or f"{random.SystemRandom().randrange(1, 10**6):06d}"
     if not re.fullmatch(r"[0-9A-Z]{6}", number):
         return jsonify({"error": "고유번호는 숫자와 영문 6자리입니다."}), 400
+    with open(os.path.join(job_dir, "job.json"), encoding="utf-8") as f:
+        store_id = json.load(f)["store_id"]
+    try:
+        if not visits.add_number(number, store_id):
+            return jsonify({"error": "이미 다른 매장에서 쓰는 고유번호입니다."}), 409
+        registered = True
+    except (visits.NoDatabase, psycopg.Error):
+        registered = False      # DB가 없어도 영상은 만들 수 있다. 번호는 나중에 방문 인증 화면에서 등록한다.
     with START_LOCK:
         now = os.path.join(job_dir, "render.json")
         if os.path.exists(now):
@@ -167,7 +183,7 @@ def start_videos(job_id):
             json.dump(directive, f, ensure_ascii=False, indent=2)
         save_status(job_dir, "render", state="running", step="앞선 작업을 기다리는 중")
     threading.Thread(target=render, args=(job_dir, languages, current_app.logger), daemon=True).start()
-    return jsonify({"number": number}), 202
+    return jsonify({"number": number, "registered": registered}), 202
 
 
 @internal.get("/jobs/<job_id>/videos")
@@ -183,3 +199,31 @@ def video(job_id, lang):
         name, ext = os.path.splitext(json.load(f)["출력"])
     name += ext if lang == "ko" else f"_{lang}{ext}"
     return send_from_directory(os.path.dirname(job_file(job_id, name)), name, as_attachment="download" in request.args)
+
+
+@internal.route("/visits", methods=["GET", "POST"])
+def visit_page():
+    """운영자 페이지(M2)가 생기기 전까지 PIN과 고유번호를 넣고 기록을 보는 화면"""
+    message, data = "", None
+    try:
+        if request.method == "POST":
+            store_id, pin, number = (request.form.get(k, "").strip() for k in ("store", "pin", "number"))
+            number = number.upper()
+            if store_id not in stores() or (pin and not re.fullmatch(r"[0-9]{4}", pin)) or (number and not re.fullmatch(r"[0-9A-Z]{6}", number)):
+                message = "PIN은 숫자 4자리, 고유번호는 숫자와 영문 6자리입니다."
+            else:
+                done = []
+                if pin:
+                    visits.set_pin(store_id, pin)
+                    done.append("PIN을 저장했습니다.")
+                if number:
+                    done.append(f"고유번호 {number}를 등록했습니다." if visits.add_number(number, store_id)
+                                else f"{number}는 이미 다른 매장에서 쓰는 번호입니다.")
+                message = " ".join(done) or "PIN이나 고유번호를 적어 주세요."
+        data = visits.overview()
+    except visits.NoDatabase:
+        message = "아직 데이터베이스가 연결되지 않았습니다. 서버에 DATABASE_URL을 넣어 주세요."
+    except psycopg.Error as e:
+        current_app.logger.error("방문 인증 DB 오류: %s", e)
+        message = "데이터베이스에 연결하지 못했습니다. DATABASE_URL을 확인해 주세요."
+    return render_template("visits.html", stores=stores(), data=data, message=message, token=form_token())
