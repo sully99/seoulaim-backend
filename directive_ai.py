@@ -21,6 +21,7 @@ PLACES = {"bottom_left": "왼쪽 아래", "bottom_right": "오른쪽 아래"}
 CAPTION_HEIGHT = {"middle": None, "top": 0.274, "bottom": 0.68}
 SHOT_SECONDS = (0.8, 1.6)     # 자막 한 조각의 길이
 CLOSING_SECONDS = 2.8
+CLOSING = {"ko": "꼭 다녀오세요", "en": "Don't miss it", "ja": "ぜひ行ってみてください", "zh": "一定要来尝尝"}
 
 
 def obj(**props):
@@ -33,7 +34,7 @@ def arr(items):
 
 TEXT, NUMBER, INTEGER, BOOLEAN = ({"type": t} for t in ("string", "number", "integer", "boolean"))
 SCHEMA = obj(
-    top_box=TEXT,
+    top_box=obj(ko=TEXT, en=TEXT, ja=TEXT, zh=TEXT),
     storefront_shots=arr(INTEGER),
     # 문장을 장면보다 먼저 쓰게 하려고 이 순서로 둔다
     sentences=arr(obj(
@@ -87,7 +88,7 @@ RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏
 - review_number: 손님 감상평을 쓴 장면이면 그 번호, 아니면 0. 받은 감상평이 없으면 감상평 장면을 만들지 않습니다.
 - blur_faces: 손님이나 행인의 얼굴을 알아볼 수 있으면 true. 얼굴이 크게 나온 장면은 되도록 쓰지 않습니다.
 - caption_position: 정해진 자리는 middle이고 영상 내내 같은 자리에 있어야 읽기 편합니다. 가운데가 흰 표지판이나 흰 접시로 덮여 흰 글씨가 묻히는 장면만 top이나 bottom으로 옮깁니다. 음식을 가린다는 이유로는 옮기지 않습니다.
-- top_box: 화면 위에 계속 떠 있는 한 줄. 가장 강한 사실 하나와 지역 또는 업종. 22자 이하.
+- top_box: 화면 위에 계속 떠 있는 한 줄. 가장 강한 사실 하나와 지역 또는 업종. ko는 22자 이하, en은 34자 이하, ja와 zh는 18자 이하.
 - closing_shot: 간판이 가장 잘 보이는 장면. 없으면 아래 순서대로 고릅니다. closing_blur_faces는 그 장면에서 얼굴을 알아볼 수 있으면 true.
 - code_position: 고유번호를 넣을 자리. 자막, 음식, 간판을 가장 덜 가리는 아래쪽 구석. 위쪽은 제목이 있어 쓰지 않습니다.
 
@@ -225,14 +226,16 @@ def build(answer, store, reviews, shots):
         "입력": {**{k: v for k, v in store.items() if k != "번역표"}, "손님_감상평": reviews, "영상_폴더": "영상"},
         "언어": list(LANGS),
         "전체_길이": total,
-        "상단": {"제목": store["지역_영문"], "박스": clean(answer["top_box"])},
+        "상단": {"제목": store["지역_영문"], "박스": clean(answer["top_box"]["ko"]),
+                 "박스_언어별": {k: clean(answer["top_box"][k]) for k in LANGS}},
         "스타일": {"설명문구_크기": 68},
         "자막_문장": [{k: clean(s[k]) for k in LANGS} for s in answer["sentences"]],
         "장면": scenes,
-        "클로징": {**source(closing, CLOSING_SECONDS), "초": CLOSING_SECONDS, "문구": "꼭 다녀오세요",
-                 "가게이름": f"{store['지역']} <{store['가게이름']}>", "얼굴흐림_필요": answer["closing_blur_faces"]},
+        "클로징": {**source(closing, CLOSING_SECONDS), "초": CLOSING_SECONDS, "문구": CLOSING["ko"], "문구_언어별": CLOSING,
+                 "가게이름": f"{store['지역']} <{store['가게이름']}>",
+                 "가게이름_언어별": {k: f"{store['지역' if k == 'ko' else '지역_영문']} <{store['가게이름']}>" for k in LANGS}, "얼굴흐림_필요": answer["closing_blur_faces"]},
         "고유번호": {"위치": PLACES[answer["code_position"]], "시작": 0, "끝": total},
         "쓰지_않은_장면": [{"장면_번호": u["shot"], "이유": clean(u["reason"])} for u in answer["unused"] if u["shot"] in by_number],
-        "소리": {"배경음악": True, "지글지글": False},
+        "소리": {"배경음악": False, "지글지글": False},     # 음악은 SNS에 올릴 때 고른다 (M3 명세)
         "출력": f"{store['가게이름']}_숏폼.mp4",
     }
