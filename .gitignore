@@ -5,3 +5,4 @@ jobs/
 *.MOV
 *.skill
 .DS_Store
+internal_jobs/

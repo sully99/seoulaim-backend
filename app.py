@@ -2,15 +2,17 @@ import json
 import os
 import re
 import subprocess
-import unicodedata
 import uuid
 from datetime import datetime
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+from common import WORK_LOCK, InputError, clean, save_videos
+from internal import internal
 
 app = Flask(__name__)
 # 모든 프론트엔드 도메인에서의 API 요청 허용 (배포 후 필요 시 Vercel 주소로 제한 가능)
 CORS(app)
+app.register_blueprint(internal)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 JOBS_DIR = os.path.join(BASE_DIR, "jobs")
@@ -23,22 +25,6 @@ os.makedirs(JOBS_DIR, exist_ok=True)
 CAPTION_MAX = 12        # 자막 한 조각의 최대 글자 수
 PIECES_PER_SCENE = 3    # 장면 하나에 넣는 자막 조각 수
 REVISIT = "또 올래요"   # 업로드 화면의 선택지 중 이것만 명사가 아니라 손님의 말이다
-
-
-class InputError(ValueError):
-    """사용자에게 그대로 보여 줄 수 있는 입력 오류"""
-
-
-def clean(value):
-    """자막 글꼴에 없는 이모지와, make.py가 빈칸으로 오해하는 중괄호를 뺀다."""
-    value = unicodedata.normalize("NFC", str(value or ""))
-    keep = (
-        " " if c.isspace() else c
-        for c in value
-        if c.isspace() or (c not in "{}\u20e3" and unicodedata.category(c) not in ("So", "Cs", "Co", "Cn", "Cc", "Cf")
-                           and not 0xFE00 <= ord(c) <= 0xFE0F and not 0x1F3FB <= ord(c) <= 0x1F3FF)
-    )
-    return " ".join("".join(keep).split())
 
 
 def split_caption(text):
@@ -61,20 +47,6 @@ def parse_feelings(raw):
     if not isinstance(values, list):
         raise InputError("좋았던 점(feelings) 형식이 올바르지 않습니다.")
     return [v for v in (clean(v) for v in values) if v]
-
-
-def video_seconds(path):
-    """영상 길이(초). 읽을 수 없는 파일이면 0."""
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type:format=duration",
-         "-of", "json", path],
-        capture_output=True, text=True,
-    ).stdout
-    try:
-        data = json.loads(out)
-        return float(data["format"]["duration"]) if data.get("streams") else 0
-    except (ValueError, KeyError):
-        return 0
 
 
 def build_directive(info, video_files, output_name):
@@ -216,16 +188,10 @@ def create():
     video_dir = os.path.join(job_dir, "영상")
     os.makedirs(video_dir, exist_ok=True)
 
-    saved_videos = []
-    for i, f in enumerate(uploads, start=1):
-        # 휴대폰은 여러 영상에 같은 이름을 붙이기도 해서 번호를 앞에 단다
-        name = f"{i:02d}_{os.path.basename(f.filename)}"
-        path = os.path.join(video_dir, name)
-        f.save(path)
-        seconds = video_seconds(path)
-        if seconds <= 0:
-            return failure(f"{i}번째 영상을 읽을 수 없습니다. 다른 영상으로 다시 시도해 주세요.", 400, job_id=job_id)
-        saved_videos.append((name, seconds))
+    try:
+        saved_videos = save_videos(uploads, video_dir)
+    except InputError as e:
+        return failure(str(e), 400, job_id=job_id)
 
     info = {
         "store_name": field("store_name"),
@@ -260,7 +226,8 @@ def create():
     if run_check_only:
         cmd.append("--check")
 
-    proc = subprocess.run(cmd, cwd=job_dir, capture_output=True, text=True)
+    with WORK_LOCK:
+        proc = subprocess.run(cmd, cwd=job_dir, capture_output=True, text=True)
     log = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip()
     video_exists = os.path.exists(os.path.join(job_dir, output_name))
     directive_url = f"/jobs/{job_id}/directive.json"
