@@ -188,9 +188,10 @@ def main():
     subprocess.run([sys.executable, os.path.join(HERE, "music.py"), str(T), f"{tmp}/music.wav"], check=True)
     siz = .35 if snd.get("지글지글") else 0
     vol = 1 if snd.get("배경음악", True) else 0
+    # amix는 두 소리를 절반씩 섞으므로 두 배로 되돌린다. 그 동작을 끄는 normalize는 예전 ffmpeg에 없다.
     run(["-i", f"{tmp}/music.wav", "-stream_loop", "-1", "-i", os.path.join(HERE, "..", "assets", "sizzle.m4a"), "-filter_complex",
          f"[0]volume={vol}[m];[1]atrim=0:{T},asetpts=PTS-STARTPTS,volume={siz},afade=in:d=0.3,afade=out:st={E - .2:.3f}:d=0.6[s];"
-         f"[m][s]amix=2:normalize=0{',loudnorm=I=-15:TP=-1.5' if vol or siz else ''},aresample=48000[a]",
+         f"[m][s]amix=2,volume=2{',loudnorm=I=-15:TP=-1.5' if vol or siz else ''},aresample=48000[a]",
          "-map", "[a]", "-t", str(T), f"{tmp}/mix.wav"])
     # 자막은 바뀔 때마다 한 장씩, 클로징까지 순서대로 번호를 매긴다. 한 번에 한 장만 메모리에 올라간다.
     for i, (_a, _b, c, b, _i) in enumerate(caps):
@@ -200,10 +201,11 @@ def main():
     when = "".join(f"+eq(N,{i})*{max(0, f)}" for i, f in enumerate(at))
     with open(f"{tmp}/clips.txt", "w", encoding="utf-8") as fp:
         fp.writelines(f"file '{os.path.basename(p)}'\n" for p in clips)
+    # 길이는 trim으로 맞춘다. -frames:v를 쓰면 예전 ffmpeg가 영상이 끝날 때 소리까지 일찍 끊는다.
     fl = (f"[0:v]settb=1/{FPS},setpts=N,setsar=1[x];[1:v]settb=1/{FPS},setpts='0{when}'[c];"
-          f"[x][c]overlay=0:0:eof_action=repeat,format=yuv420p[v]")
+          f"[x][c]overlay=0:0:eof_action=repeat,trim=end_frame={round(T * FPS)},format=yuv420p[v]")
     run(ONE + ["-f", "concat", "-i", f"{tmp}/clips.txt"] + ONE + ["-framerate", str(FPS), "-start_number", "0", "-i", f"{tmp}/자막%03d.png",
-               "-i", f"{tmp}/mix.wav", "-filter_complex", fl, "-map", "[v]", "-map", "2:a", "-frames:v", str(round(T * FPS)),
+               "-i", f"{tmp}/mix.wav", "-filter_complex", fl, "-map", "[v]", "-map", "2:a",
                "-c:v", "libx264", *ONE, "-preset", "medium", "-rc-lookahead", "20", "-crf", "17", "-maxrate", "16M", "-bufsize", "24M",
                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", out])

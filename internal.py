@@ -139,6 +139,9 @@ def photo(job_id, name):
     return send_from_directory(os.path.dirname(job_file(job_id, "사진")) + "/사진", name)
 
 
+TRACEBACK = "Traceback (most recent call last):"
+
+
 class RenderError(RuntimeError):
     """make.py가 멈췄을 때의 출력. why는 화면에 그대로 보여 줄 이유"""
     def __init__(self, code, log):
@@ -149,7 +152,9 @@ class RenderError(RuntimeError):
         elif "지시서를 고쳐야 합니다:" in lines:
             self.why = " ".join(lines[lines.index("지시서를 고쳐야 합니다:"):])
         else:
-            self.why = lines[-1][-300:] if lines else f"종료 코드 {code}"
+            if TRACEBACK in lines[1:]:     # ffmpeg가 남긴 이유는 파이썬 오류 바로 위에 있다
+                lines = [" ".join(lines[:lines.index(TRACEBACK)][-3:])]
+            self.why = lines[-1][-400:] if lines else f"종료 코드 {code}"
 
 
 def render(job_dir, languages, logger):
@@ -164,7 +169,8 @@ def render(job_dir, languages, logger):
         try:
             for lang in languages:
                 with open(log_path, "w", encoding="utf-8") as log:
-                    p = subprocess.Popen([sys.executable, MAKE, directive, "--lang", lang], stdout=log, stderr=subprocess.STDOUT)
+                    p = subprocess.Popen([sys.executable, MAKE, directive, "--lang", lang], stdout=log, stderr=subprocess.STDOUT,
+                                         env={**os.environ, "PYTHONUNBUFFERED": "1"})
                 while p.poll() is None:
                     with open(log_path, encoding="utf-8", errors="replace") as f:
                         made = len(re.findall(r"^  \d+\. ", f.read(), re.M))
