@@ -10,6 +10,7 @@ from media import FPS, H, OH, OW, W
 
 S = 4                                   # 움직임 분석은 1/4 크기
 w, h = W // S, H // S
+MOVING = 0.12                           # 한 장면에서 화면의 이만큼 넘게 움직이면 손떨림이 아니라 카메라 이동으로 본다
 MAX_ZOOM = 1.6                          # 보정하느라 이보다 크게 확대해야 하면 화질과 구도가 무너진다
 
 
@@ -144,16 +145,26 @@ def path_of(T):
     return np.array(P)
 
 
+def drift(T):
+    """화면 가운데가 프레임마다 움직인 만큼을 쌓은 길. path_of는 처음 가운데를 끝까지 좇아서, 길게 훑으면 작은 회전 오차가 큰 떨림으로 부푼다."""
+    P = [np.zeros(4)]
+    for a, b in zip(T, T[1:]):
+        m = b @ np.linalg.inv(a)
+        x, y, _ = m @ np.array([w / 2, h / 2, 1.])
+        P.append(P[-1] + [x - w / 2, y - h / 2, np.arctan2(m[1, 0], m[0, 0]), np.log(np.hypot(m[0, 0], m[1, 0]))])
+    return np.array(P)
+
+
 def follow(g, sigma=9):
     """카메라 이동은 살리고 떨림만 없앤다."""
-    P = path_of(steps(g))
+    P = drift(steps(g))
     Q = gaussian_filter1d(P, sigma, axis=0, mode="nearest")
-    Q[:, 2] = P[:, 2].mean()
     Ms = []
-    for a, b in zip(P, Q):
-        k, r = np.exp(b[3] - a[3]), b[2] - a[2]
-        co, si = k * np.cos(r), k * np.sin(r)
-        Ms.append(np.array([[co, -si, (b[0] - co * a[0] + si * a[1]) * S], [si, co, (b[1] - si * a[0] - co * a[1]) * S], [0, 0, 1]]))
+    for x, y, turn, zoom in Q - P:
+        # 화면 가운데를 축으로 돌린다
+        k = np.exp(zoom)
+        co, si = k * np.cos(turn), k * np.sin(turn)
+        Ms.append(np.array([[co, -si, (w / 2 + x - co * w / 2 + si * h / 2) * S], [si, co, (h / 2 + y - si * w / 2 - co * h / 2) * S], [0, 0, 1]]))
     return Ms
 
 
@@ -175,10 +186,17 @@ def crop(Ms, z0, cx, cy):
     return None
 
 
+def moving(g):
+    """일부러 카메라를 움직인 장면인지. 이런 장면을 고정하면 가까운 것과 먼 것이 따로 밀려 화면이 출렁인다."""
+    P = gaussian_filter1d(drift(steps(g)), 5, axis=0, mode="nearest")
+    x, y, _, zoom = np.ptp(P, axis=0)
+    return x > MOVING * w or y > MOVING * h or zoom > MOVING
+
+
 def steady(g, mode, z0, cx, cy):
     """(프레임마다의 보정, 확대, 자르기). 카메라가 움직이며 찍은 장면은 한자리에 고정할 수 없다.
     너무 많이 잘라 내야 하면 떨림만 없애고, 그래도 안 되면 원본 움직임을 그대로 둔다."""
-    for how in (lock, follow) if mode == "고정" else (follow,):
+    for how in (lock, follow) if mode == "고정" and not moving(g) else (follow,):
         Ms = how(g)
         found = crop(Ms, z0, cx, cy)
         if found and found[0] <= max(z0, MAX_ZOOM):

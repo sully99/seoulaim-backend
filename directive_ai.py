@@ -19,6 +19,7 @@ LANGS = ("ko", "en", "ja", "zh")
 KINDS = {"food": "음식", "exterior": "가게 전경", "interior": "내부", "people": "사람", "other": "기타"}
 CAPTION_HEIGHT = {"middle": None, "top": 0.274, "bottom": 0.68}
 SHOT_SECONDS = (0.8, 1.6)     # 자막 한 조각의 길이
+SWEEP_CAPTION = 2.2           # 훑는 장면은 끝까지 보여 주려고 조각을 이만큼까지 늘린다
 CLOSING_SECONDS = 2.8
 QUOTED = re.compile(r"[“”\"]|손님(들)?(의|이|은)? ?(말|후기|그러|하는 말)|후기|다고 (하|해|했|합|그러)")     # 남의 말을 옮기는 말투
 CLOSING = {"ko": "꼭 다녀오세요", "en": "Don't miss it", "ja": "ぜひ行ってみてください", "zh": "一定要来尝尝"}
@@ -106,6 +107,7 @@ RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏
 - owner_point: 사장님 포인트를 담은 장면이면 true.
 - review_number: 손님 감상평을 쓴 장면이면 그 번호, 아니면 0. 받은 감상평이 없으면 감상평 장면을 만들지 않습니다.
 - blur_faces: 손님이나 행인의 얼굴을 알아볼 수 있으면 true. 얼굴이 크게 나온 장면은 되도록 쓰지 않습니다.
+- "훑는 장면"이라고 적힌 사진은 카메라가 한쪽으로 쭉 움직이며 찍은 것으로, 처음, 가운데, 끝을 나란히 붙여 보여 줍니다. 장면 하나로 끝까지 이어서 보여 주므로 captions를 2~3조각 넣고, 한눈에 둘러보는 느낌에 맞는 말(분위기, 공간, 한 상 차림)을 얹습니다. 클로징으로는 되도록 고르지 않습니다.
 - caption_position: 정해진 자리는 middle이고 영상 내내 같은 자리에 있어야 읽기 편합니다. 가운데가 흰 표지판이나 흰 접시로 덮여 흰 글씨가 묻히는 장면만 top이나 bottom으로 옮깁니다. 음식을 가린다는 이유로는 옮기지 않습니다.
 - top_box: 화면 위에 계속 떠 있는 한 줄. 가장 강한 사실 하나와 지역 또는 업종. ko는 22자 이하, en은 34자 이하, ja와 zh는 18자 이하.
 - closing_shot: 간판이 가장 잘 보이는 장면. 없으면 아래 순서대로 고릅니다. closing_blur_faces는 그 장면에서 얼굴을 알아볼 수 있으면 true.
@@ -183,7 +185,7 @@ def ask(store, reviews, shots, photo_dir, on_retry=lambda: None):
     for s in shots:
         with open(os.path.join(photo_dir, s["사진"]), "rb") as f:
             data = base64.standard_b64encode(f.read()).decode()
-        content += [{"type": "text", "text": f"사진 {s['번호']} ({s['영상']}, {s['시작']}~{s['끝']}초)"},
+        content += [{"type": "text", "text": f"사진 {s['번호']} ({s['영상']}, {s['시작']}~{s['끝']}초{', 훑는 장면' if s['훑기'] else ''})"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}]
     info = json.dumps({**store, "손님_감상평": {i: r for i, r in enumerate(reviews, 1)}}, ensure_ascii=False, indent=1)
     content.append({"type": "text", "text": f"가게 정보:\n{info}\n\n이 장면들로 편집 지시서를 써 주세요."})
@@ -217,7 +219,7 @@ def build(answer, store, reviews, shots):
             start = before["끝"]
         start = max(0, min(start, s["영상_길이"] - seconds))
         return {"장면_번호": number, "영상": s["영상"], "시작": round(start, 2),
-                "끝": round(min(start + seconds, s["영상_길이"]), 2), "방식": "고정", "확대": 1.12, "중심": [0.5, 0.5]}
+                "끝": round(min(start + seconds, s["영상_길이"]), 2), "방식": "이동" if s["훑기"] else "고정", "확대": 1.12, "중심": [0.5, 0.5]}
 
     scenes = []
     for a in (scene for sentence in answer["sentences"] for scene in sentence["scenes"]):
@@ -228,6 +230,10 @@ def build(answer, store, reviews, shots):
                 pieces.append((words, round(min(max(c["seconds"], SHOT_SECONDS[0]), SHOT_SECONDS[1]), 2)))
         if a["shot"] not in by_number or not pieces:
             continue
+        shot, total = by_number[a["shot"]], sum(sec for _, sec in pieces)
+        if shot["훑기"]:
+            longer = min(shot["끝"] - shot["시작"], SWEEP_CAPTION * len(pieces)) / total
+            pieces = [(w, round(sec * max(1, longer), 2)) for w, sec in pieces]
         scene = {
             "역할": clean(a["role"]), "사용": True, "종류": KINDS[a["kind"]],
             **source(a["shot"], sum(sec for _, sec in pieces), scenes[-1] if scenes else None),
