@@ -10,6 +10,7 @@ from media import FPS, H, OH, OW, W
 
 S = 4                                   # 움직임 분석은 1/4 크기
 w, h = W // S, H // S
+MAX_ZOOM = 1.6                          # 보정하느라 이보다 크게 확대해야 하면 화질과 구도가 무너진다
 
 
 def frames(src, n, ww, hh, gray=False):
@@ -155,7 +156,7 @@ def follow(g, sigma=9):
 
 
 def crop(Ms, z0, cx, cy):
-    """보정 후 빈 가장자리가 보이지 않는 가장 넓은 화면을 고른다."""
+    """보정 후 빈 가장자리가 보이지 않는 가장 넓은 화면을 고른다. 없으면 None."""
     D = np.diag([1 / 8, 1 / 8, 1])
     ok = np.ones((H // 8, W // 8), np.uint8)
     for m in Ms:
@@ -169,7 +170,19 @@ def crop(Ms, z0, cx, cy):
             q = np.argmin((yy + b / 2 - H / 8 * cy) ** 2 + (xx + a / 2 - W / 8 * cx) ** 2)
             k = OW * z * 1.005 / W
             return z, np.array([[k, 0, -xx[q] * 8 * k], [0, k, -yy[q] * 8 * k], [0, 0, 1]])
-    raise SystemExit("흔들림이 너무 커서 보정할 수 없습니다. 다른 구간을 고르세요.")
+    return None
+
+
+def steady(g, mode, z0, cx, cy):
+    """(프레임마다의 보정, 확대, 자르기). 카메라가 움직이며 찍은 장면은 한자리에 고정할 수 없다.
+    너무 많이 잘라 내야 하면 떨림만 없애고, 그래도 안 되면 원본 움직임을 그대로 둔다."""
+    for how in (lock, follow) if mode == "고정" else (follow,):
+        Ms = how(g)
+        found = crop(Ms, z0, cx, cy)
+        if found and found[0] <= max(z0, MAX_ZOOM):
+            return Ms, *found
+    Ms = [np.eye(3)] * len(g)
+    return Ms, *crop(Ms, z0, cx, cy)
 
 
 def make_clip(s, path, out, sec):
@@ -194,8 +207,7 @@ def make_clip(s, path, out, sec):
     else:
         g = list(frames(path, n, w, h, True))
         n = len(g)
-        Ms = lock(g) if mode == "고정" else follow(g)
-        z, T = crop(Ms, z0, cx, cy)
+        Ms, z, T = steady(g, mode, z0, cx, cy)
         pos = np.arange(N) * ((n - 1) / max(1, N - 1) if abs(n - N) > 1 else 1)
         pos, i, prev = np.minimum(pos, n - 1), 0, None
         for j, f in enumerate(frames(path, n, W, H)):
