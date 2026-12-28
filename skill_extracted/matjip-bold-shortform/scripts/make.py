@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 import text
 from media import FPS, OH, ONE, OW, duration, fit, grade, run, shrink
@@ -174,16 +175,29 @@ def main():
         sys.exit("출력 이름이 원본 영상과 같습니다. 출력 이름을 바꾸세요.")
     tmp = os.path.join(here, "_작업")
     os.makedirs(tmp, exist_ok=True)
-    clips = []
+    clips, todo = [], {}
     for i, s in enumerate(sc + [d["클로징"]], 1):
         key = {k: v for k, v in s.items() if k not in ("자막", "자막위치", "역할", "고르는_기준", "문구", "가게이름", "감상평_번호", "사용",
                                                    "자막_언어별", "문구_언어별", "가게이름_언어별")}
         p = os.path.join(tmp, hashlib.md5(json.dumps(key, sort_keys=True).encode()).hexdigest()[:12] + ".mp4")
         if not os.path.exists(p) or (only and str(i) in only.split(",")):
-            z = make_clip(s, s["_path"], p + ".part.mp4", s["_sec"])
-            os.replace(p + ".part.mp4", p)
-            print(f"  {i}. {s.get('역할', '클로징')}: 확대 {z:.2f}" + ("  <- 화질이 떨어질 수 있음, 다른 구간 권장" if z > 1.9 else ""), flush=True)
+            todo.setdefault(p, (i, s))
         clips.append(p)
+
+    def scene(p, i, s):
+        z = make_clip(s, s["_path"], p + ".part.mp4", s["_sec"])
+        os.replace(p + ".part.mp4", p)
+        print(f"  {i}. {s.get('역할', '클로징')}: 확대 {z:.2f}" + ("  <- 화질이 떨어질 수 있음, 다른 구간 권장" if z > 1.9 else ""), flush=True)
+
+    # 장면 하나에 메모리가 400MB 넘게 든다. CPU가 2개 이상인 서버에서만 환경변수로 늘린다.
+    with ThreadPoolExecutor(int(os.environ.get("SCENES_AT_ONCE") or 1)) as pool:
+        jobs = [pool.submit(scene, p, i, s) for p, (i, s) in todo.items()]
+        try:
+            for j in jobs:
+                j.result()
+        except BaseException:
+            pool.shutdown(cancel_futures=True)     # 하나가 실패하면 남은 장면은 시작하지 않는다
+            raise
     snd = d.get("소리", {})
     subprocess.run([sys.executable, os.path.join(HERE, "music.py"), str(T), f"{tmp}/music.wav"], check=True)
     siz = .35 if snd.get("지글지글") else 0
@@ -206,7 +220,7 @@ def main():
           f"[x][c]overlay=0:0:eof_action=repeat,trim=end_frame={round(T * FPS)},format=yuv420p[v]")
     run(ONE + ["-f", "concat", "-i", f"{tmp}/clips.txt"] + ONE + ["-framerate", str(FPS), "-start_number", "0", "-i", f"{tmp}/자막%03d.png",
                "-i", f"{tmp}/mix.wav", "-filter_complex", fl, "-map", "[v]", "-map", "2:a",
-               "-c:v", "libx264", *ONE, "-preset", "medium", "-rc-lookahead", "20", "-crf", "17", "-maxrate", "16M", "-bufsize", "24M",
+               "-c:v", "libx264", *ONE, "-preset", "veryfast", "-rc-lookahead", "20", "-crf", "17", "-maxrate", "16M", "-bufsize", "24M",
                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", out])
     pics = []
