@@ -1,4 +1,5 @@
 """배경음악: 밝은 3/4박 뜯는 현 소리. 코드로 직접 만든 곡이라 저작권 걱정이 없다."""
+import sys
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import butter,sosfilt,lfilter
@@ -41,3 +42,7 @@ def make(D,path):
         q=int(d*sr);wet[q:]+=x[:-q]*g
     x=x+wet[:,::-1];f=int(.25*sr);x[-f:]*=np.linspace(1,0,f)[:,None];x/=abs(x).max()*1.12
     wavfile.write(path,sr,(x*32767).astype(np.int16))
+
+
+if __name__ == "__main__":
+    make(float(sys.argv[1]), sys.argv[2])
