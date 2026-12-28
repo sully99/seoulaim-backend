@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from datetime import datetime
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, send_from_directory
@@ -22,6 +23,10 @@ LANGUAGES = {"ko": "한국어", "en": "영어", "ja": "일본어", "zh": "중국
 TYPED = "new"            # 매장 칸에서 "직접 입력"을 고른 값
 START_LOCK = threading.Lock()
 LOST_AFTER = 15 * 60    # 이만큼 소식이 없으면 서버가 꺼졌다 켜진 것으로 본다
+AWAKE_EVERY = 5 * 60    # Render 무료 서버는 밖에서 오는 요청이 15분 동안 없으면 꺼지고 파일도 지워진다
+AWAKE_FOR = 12 * 60 * 60     # 밤새 만들고 아침에 내려받을 수 있는 시간
+AWAKE = {"until": 0}
+GONE = "작업을 찾을 수 없습니다. 서버가 다시 시작돼 지워졌을 수 있으니 지시서부터 다시 만들어 주세요."
 
 internal = Blueprint("internal", __name__, url_prefix="/internal")
 
@@ -67,6 +72,36 @@ def team_only():
         return jsonify({"error": "이 화면에서 보낸 요청이 아닙니다."}), 403
 
 
+def keep_awake():
+    """작업을 시작하면 한동안 서버가 잠들지 않게 우리 주소를 가끔 부른다. 팀원이 노트북을 닫아도 작업이 이어지고 결과가 남는다."""
+    url = os.environ.get("RENDER_EXTERNAL_URL")     # Render가 넣어 주는 값
+    if not url:
+        return
+    with START_LOCK:
+        running = AWAKE["until"] > 0
+        AWAKE["until"] = time.time() + AWAKE_FOR
+        if not running:
+            threading.Thread(target=ping, args=(url + "/",), daemon=True).start()
+
+
+def ping(url):
+    while True:
+        time.sleep(AWAKE_EVERY)
+        with START_LOCK:     # 끝내기로 한 순간에 새 작업이 시간을 늘리면 아무도 부르지 않게 된다
+            if AWAKE["until"] <= time.time():
+                AWAKE["until"] = 0
+                return
+        try:
+            urllib.request.urlopen(url, timeout=60).close()
+        except OSError:
+            pass     # 다음 차례에 다시 부른다
+
+
+@internal.errorhandler(404)
+def gone(_):
+    return jsonify({"error": GONE}), 404
+
+
 def run(job_dir, logger):
     """작업을 별도 프로그램으로 돌린다. 끝나면 쓰던 메모리가 모두 돌아와서 뒤이은 영상 제작에 영향이 없다."""
     with WORK_LOCK:
@@ -105,6 +140,7 @@ def start():
     with open(os.path.join(job_dir, "job.json"), "w", encoding="utf-8") as f:
         json.dump({"store_id": request.form["store"], "store": store, "reviews": reviews, "videos": videos}, f, ensure_ascii=False)
     save_status(job_dir, state="running", step="앞선 작업을 기다리는 중")
+    keep_awake()
     threading.Thread(target=run, args=(job_dir, current_app.logger), daemon=True).start()
     return jsonify({"job_id": job_id}), 202
 
@@ -120,7 +156,7 @@ def job_file(job_id, name):
 def progress(job_id, name):
     path = os.path.join(JOBS, job_id, name + ".json")
     if not re.fullmatch(r"\w+", job_id) or not os.path.exists(path):
-        return jsonify({"state": "failed", "error": "작업을 찾을 수 없습니다. 서버가 다시 시작됐을 수 있으니 다시 만들어 주세요."}), 404
+        return jsonify({"state": "failed", "error": GONE}), 404
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if data["state"] == "running" and time.time() - data["time"] > LOST_AFTER:
@@ -224,6 +260,7 @@ def start_videos(job_id):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(directive, f, ensure_ascii=False, indent=2)
         save_status(job_dir, "render", state="running", step="앞선 작업을 기다리는 중")
+    keep_awake()
     threading.Thread(target=render, args=(job_dir, languages, current_app.logger), daemon=True).start()
     return jsonify({"number": number, "registered": registered}), 202
 
