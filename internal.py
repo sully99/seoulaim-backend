@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JOBS = os.path.join(HERE, "internal_jobs")
 MAKE = os.path.join(HERE, "skill_extracted", "matjip-bold-shortform", "scripts", "make.py")
 LANGUAGES = {"ko": "한국어", "en": "영어", "ja": "일본어", "zh": "중국어"}
+TYPED = "new"            # 매장 칸에서 "직접 입력"을 고른 값
 START_LOCK = threading.Lock()
 LOST_AFTER = 15 * 60    # 이만큼 소식이 없으면 서버가 꺼졌다 켜진 것으로 본다
 
@@ -28,6 +29,22 @@ internal = Blueprint("internal", __name__, url_prefix="/internal")
 def stores():
     with open(os.path.join(HERE, "stores.json"), encoding="utf-8") as f:
         return json.load(f)
+
+
+def typed_store(form):
+    """목록에 없는 매장의 정보를 화면에서 받는다. stores.json과 같은 모양으로 돌려준다."""
+    field = lambda name: clean(form.get(name))
+    lines = lambda name: [v for v in map(clean, form.get(name, "").splitlines()) if v]
+    store = {"가게이름": field("name"), "지역": field("region"), "지역_영문": field("region_en"), "업종": field("category")}
+    if not all(store.values()):
+        raise InputError("가게 이름, 지역, 지역 영문, 업종을 모두 적어 주세요.")
+    if not store["지역_영문"].isascii():
+        raise InputError("지역 영문은 영어로 적어 주세요. 예: Seongsu")
+    if field("place"):
+        store["위치_장점"] = {"설명": field("place")}
+    menus = lines("menus")
+    return {**store, "사장님_포인트": [{"내용": p, "사실확인": False} for p in lines("points")], "메뉴": menus,
+            "가장_밀고싶은_메뉴": menus[0] if menus else "", "피하고싶은_장면_표현": ""}
 
 
 def form_token():
@@ -66,7 +83,10 @@ def page():
 
 @internal.post("/jobs")
 def start():
-    store = stores().get(request.form.get("store", ""))
+    try:
+        store = typed_store(request.form) if request.form.get("store") == TYPED else stores().get(request.form.get("store", ""))
+    except InputError as e:
+        return jsonify({"error": str(e)}), 400
     if not store:
         return jsonify({"error": "매장을 선택해 주세요."}), 400
     uploads = [f for f in request.files.getlist("videos") if f and f.filename]
@@ -164,11 +184,13 @@ def start_videos(job_id):
     with open(os.path.join(job_dir, "job.json"), encoding="utf-8") as f:
         store_id = json.load(f)["store_id"]
     try:
+        if store_id == TYPED:
+            raise visits.NoDatabase     # 목록에 없는 매장은 방문 인증을 받을 수 없다
         if not visits.add_number(number, store_id):
             return jsonify({"error": "이미 다른 매장에서 쓰는 고유번호입니다."}), 409
         registered = True
     except (visits.NoDatabase, psycopg.Error):
-        registered = False      # DB가 없어도 영상은 만들 수 있다. 번호는 나중에 방문 인증 화면에서 등록한다.
+        registered = False      # 등록하지 못해도 영상은 만들 수 있다. 번호는 나중에 방문 인증 화면에서 등록한다.
     with START_LOCK:
         now = os.path.join(job_dir, "render.json")
         if os.path.exists(now):

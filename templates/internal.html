@@ -10,6 +10,7 @@
   h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 32px 0 8px; }
   p { margin: 0; } .sub { color: #6b6b70; font-size: 14px; }
   label { display: block; font-weight: 600; margin: 20px 0 6px; }
+  fieldset { margin: 12px 0 0; padding: 0 16px 16px; border: 1px solid #e5e5ea; border-radius: 8px; } fieldset[hidden] { display: none; }
   .langs { display: flex; flex-wrap: wrap; gap: 4px 18px; } .langs label { margin: 0; font-weight: 400; }
   #finished { display: flex; flex-wrap: wrap; gap: 16px; } #finished video { display: block; width: 200px; height: 356px; border-radius: 8px; background: #000; }
   select, textarea, input[type=file], input[type=text] { width: 100%; padding: 10px 12px; border: 1px solid #c9c9ce; border-radius: 8px; font: inherit; background: #fff; }
@@ -36,7 +37,23 @@
   <label for="store">매장</label>
   <select id="store" name="store">
     {% for id, s in stores.items() %}<option value="{{ id }}">{{ s["가게이름"] }} ({{ s["지역"] }}, {{ s["업종"] }})</option>{% endfor %}
-  </select>
+  <option value="new">직접 입력 (목록에 없는 매장)</option></select>
+  <fieldset id="typed" hidden disabled>
+    <label for="name">가게 이름</label>
+    <input id="name" name="name" type="text" required>
+    <label for="region">지역</label>
+    <input id="region" name="region" type="text" placeholder="예: 성수" required>
+    <label for="region_en">지역 영문 (영상 위쪽 제목)</label>
+    <input id="region_en" name="region_en" type="text" placeholder="예: Seongsu" required>
+    <label for="category">업종</label>
+    <input id="category" name="category" type="text" placeholder="예: 카페" required>
+    <label for="place">위치 장점 (선택, 사실만)</label>
+    <input id="place" name="place" type="text" placeholder="예: 성수역 3번 출구에서 걸어서 3분">
+    <label for="menus">메뉴 (한 줄에 하나, 가장 밀고 싶은 메뉴를 맨 위에)</label>
+    <textarea id="menus" name="menus" rows="3"></textarea>
+    <label for="points">가게 자랑거리 (한 줄에 하나, 사실만)</label>
+    <textarea id="points" name="points" rows="3"></textarea>
+  </fieldset>
   <label for="videos">영상 (여러 개 가능)</label>
   <input id="videos" name="videos" type="file" accept="video/*" multiple required>
   <label for="reviews">손님 감상평 (선택, 한 줄에 하나, 들은 그대로)</label>
@@ -134,10 +151,18 @@ function show(id, data) {
   $("result").hidden = false;
 }
 
+// 직접 적은 매장 정보는 이 브라우저에 남겨 다음에 다시 적지 않게 한다
+const typed = [...$("typed").querySelectorAll("input, textarea")];
+try { const saved = JSON.parse(localStorage.getItem("store") || "{}"); typed.forEach((x) => { x.value = saved[x.name] || ""; }); } catch {}
+function showTyped() { $("typed").hidden = $("typed").disabled = $("store").value !== "new"; }
+$("store").addEventListener("change", showTyped);
+showTyped();
+
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("submit").disabled = true;
   $("result").hidden = true;
+  try { localStorage.setItem("store", JSON.stringify(Object.fromEntries(typed.map((x) => [x.name, x.value])))); } catch {}
   say("영상을 올리는 중...");
   try {
     const { job_id } = await call("/internal/jobs", { method: "POST", headers: { "X-Seoulaim": "internal" }, body: new FormData(e.target) });
@@ -172,7 +197,7 @@ $("render").addEventListener("submit", async (e) => {
         el("a", `${NAMES[k]} 영상 내려받기`, { href: url + "?download=1" }));
       return box;
     }));
-    say(`완성됐습니다. 고유번호는 ${number}입니다. 서버가 다시 시작되면 영상이 지워지니 바로 내려받아 주세요.${registered ? "" : " 데이터베이스가 없어 이 번호는 방문 인증에 등록되지 않았습니다."}`, false, where);
+    say(`완성됐습니다. 고유번호는 ${number}입니다. 서버가 다시 시작되면 영상이 지워지니 바로 내려받아 주세요.${registered ? "" : " 이 번호는 방문 인증에 등록되지 않았습니다."}`, false, where);
   } catch (err) {
     say(err.message, true, where);
   } finally {
