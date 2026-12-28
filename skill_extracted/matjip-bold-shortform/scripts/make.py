@@ -45,6 +45,8 @@ def load(path):
     st.update({k: v for k, v in d.get("스타일", {}).items() if k in st})
     sc = [s for s in d["장면"] if s.get("사용", True)]
     err, warn = [], []
+    if not sc:
+        err.append("사용할 장면이 없습니다. '장면'을 하나 이상 넣으세요")
     reviews = d["입력"].get("손님_감상평", [])
     for i, s in enumerate(sc + [d["클로징"]], 1):
         end = s is d["클로징"]
