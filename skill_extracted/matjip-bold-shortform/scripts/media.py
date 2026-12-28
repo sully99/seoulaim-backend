@@ -57,4 +57,4 @@ def shrink(path, t0, n, out):
 def grade(path, out):
     """보정이 끝난 JPEG 묶음에 색감을 입혀 장면 파일로 만든다."""
     run(ONE + QUEUE + ["-f", "mjpeg", "-framerate", str(FPS), "-i", path, "-vf", GRADE + ",scale=out_range=tv,format=yuv420p",
-                       "-c:v", "libx264", *ONE, "-preset", "veryfast", "-crf", "12", *out_queue(), out])
+                       "-c:v", "libx264", *ONE, "-preset", "ultrafast", "-crf", "12", *out_queue(), out])

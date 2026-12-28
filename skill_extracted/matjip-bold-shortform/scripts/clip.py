@@ -77,10 +77,12 @@ def small(M):
 def lock(g):
     """모든 프레임을 가운데 프레임에 맞춘다(삼각대 느낌)."""
     N, r = len(g), len(g) // 2
-    sift, bf = cv2.SIFT_create(2500), cv2.BFMatcher()
-    kr, dr = sift.detectAndCompute(g[r], None)
+    # 여기서는 대강만 맞춘다. 제작 시간 대부분이 드는 곳이라 절반 크기에서 특징점 800개만 보고, 세밀하게는 아래에서 다시 맞춘다.
+    sift, bf = cv2.SIFT_create(800), cv2.BFMatcher()
+    half = [cv2.resize(x, (w // 2, h // 2), interpolation=cv2.INTER_AREA) for x in g]
+    kr, dr = sift.detectAndCompute(half[r], None)
     P, last = [], [1, 0, 0, 0]
-    for x in g:
+    for x in half:
         k, de = sift.detectAndCompute(x, None)
         m = []
         if de is not None and dr is not None and len(k) > 1 and len(kr) > 1:
@@ -89,9 +91,9 @@ def lock(g):
         if len(m) >= 12:
             A, _ = cv2.estimateAffinePartial2D(np.float32([k[a.queryIdx].pt for a in m]),
                                                np.float32([kr[a.trainIdx].pt for a in m]),
-                                               ransacReprojThreshold=2.5, maxIters=5000)
+                                               ransacReprojThreshold=1.5, maxIters=5000)
         if A is not None:
-            last = [A[0, 0], A[1, 0], A[0, 2] * S, A[1, 2] * S]
+            last = [A[0, 0], A[1, 0], A[0, 2] * 2 * S, A[1, 2] * 2 * S]
         P.append(last)
     P = [list(q) for q in median_filter(np.array(P, float), size=(5, 1), mode="nearest")]
     p0 = cv2.goodFeaturesToTrack(g[r], 1500, .005, 7)
