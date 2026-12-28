@@ -95,6 +95,10 @@ const NAMES = { ko: "한", en: "영", ja: "일", zh: "중" };
 
 let current = "";
 
+// 마지막 작업을 이 브라우저에 적어 두고, 페이지를 다시 열면 이어서 보여 준다
+function remember(job) { try { localStorage.setItem("job", JSON.stringify(job)); } catch {} }
+function remembered() { try { return JSON.parse(localStorage.getItem("job")); } catch { return null; } }
+
 function say(text, error, where = "message") {
   $(where).textContent = text;
   $(where).className = error ? "error" : "";
@@ -103,7 +107,7 @@ function say(text, error, where = "message") {
 async function call(url, options) {
   const res = await fetch(url, options).catch(() => { throw new Error("서버와 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요."); });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `서버 오류 (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `서버 오류 (${res.status})`), { gone: res.status === 404 && !!data.error });
   return data;
 }
 
@@ -112,7 +116,12 @@ async function wait(url, where) {
     await new Promise((r) => setTimeout(r, 2000));
     let data;
     try { data = await call(url); misses = 0; }
-    catch (e) { if (++misses >= 5) throw e; continue; }
+    catch (e) {
+      // 노트북을 닫았다 열거나 서버가 바쁘면 한동안 연결이 안 된다. 작업이 지워진 것이 아니면 3분쯤 더 불러 본다.
+      if (e.gone || ++misses >= 90) throw e;
+      if (misses > 2) say("서버에 다시 연결하는 중...", false, where);
+      continue;
+    }
     if (data.state === "done") return data;
     if (data.state === "failed") throw new Error(data.error);
     say(data.step + "...", false, where);
@@ -166,6 +175,7 @@ $("form").addEventListener("submit", async (e) => {
   say("영상을 올리는 중...");
   try {
     const { job_id } = await call("/internal/jobs", { method: "POST", headers: { "X-Seoulaim": "internal" }, body: new FormData(e.target) });
+    remember({ id: job_id });
     show(job_id, await wait(`/internal/jobs/${job_id}`));
     say("편집 지시서가 완성됐습니다.");
   } catch (err) {
@@ -174,6 +184,21 @@ $("form").addEventListener("submit", async (e) => {
     $("submit").disabled = false;
   }
 });
+async function finish(id, number, registered) {
+  const where = "render-message";
+  const done = await wait(`/internal/jobs/${id}/videos`, where);
+  // 미리 불러오면 영상마다 서버 연결을 하나씩 붙잡아 다른 요청이 막힌다
+  const poster = $("scenes").querySelector("img").src;
+  $("finished").replaceChildren(...done.languages.map((k) => {
+    const url = `/internal/jobs/${id}/videos/${k}`;
+    const box = el("div");
+    box.append(el("video", null, { src: url, controls: true, playsInline: true, preload: "none", poster }),
+      el("a", `${NAMES[k]} 영상 내려받기`, { href: url + "?download=1" }));
+    return box;
+  }));
+  say(`완성됐습니다. 고유번호는 ${number}입니다. 서버가 다시 시작되면 영상이 지워지니 바로 내려받아 주세요.${registered ? "" : " 이 번호는 방문 인증에 등록되지 않았습니다."}`, false, where);
+}
+
 $("render").addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = current;
@@ -187,17 +212,8 @@ $("render").addEventListener("submit", async (e) => {
       method: "POST", headers: { "X-Seoulaim": "internal", "Content-Type": "application/json" },
       body: JSON.stringify({ languages, number: $("number").value }) });
     $("number").value = number;
-    const done = await wait(`/internal/jobs/${id}/videos`, where);
-    // 미리 불러오면 영상마다 서버 연결을 하나씩 붙잡아 다른 요청이 막힌다
-    const poster = $("scenes").querySelector("img").src;
-    $("finished").replaceChildren(...done.languages.map((k) => {
-      const url = `/internal/jobs/${id}/videos/${k}`;
-      const box = el("div");
-      box.append(el("video", null, { src: url, controls: true, playsInline: true, preload: "none", poster }),
-        el("a", `${NAMES[k]} 영상 내려받기`, { href: url + "?download=1" }));
-      return box;
-    }));
-    say(`완성됐습니다. 고유번호는 ${number}입니다. 서버가 다시 시작되면 영상이 지워지니 바로 내려받아 주세요.${registered ? "" : " 이 번호는 방문 인증에 등록되지 않았습니다."}`, false, where);
+    remember({ id, number, registered });
+    await finish(id, number, registered);
   } catch (err) {
     say(err.message, true, where);
   } finally {
@@ -213,6 +229,28 @@ $("save").addEventListener("click", () => {
   a.click();
   URL.revokeObjectURL(a.href);
 });
+
+(async () => {
+  const job = remembered();
+  if (!job) return;
+  let where = "message";
+  $("make").disabled = $("submit").disabled = true;
+  try {
+    say("지난 작업을 불러오는 중...");
+    show(job.id, await wait(`/internal/jobs/${job.id}`));
+    say("지난번에 만든 편집 지시서입니다.");
+    if (job.number) {
+      where = "render-message";
+      $("number").value = job.number;
+      await finish(job.id, job.number, job.registered);
+    }
+  } catch (err) {
+    say(err.message, true, where);
+    if (err.gone) try { localStorage.removeItem("job"); } catch {}
+  } finally {
+    $("make").disabled = $("submit").disabled = false;
+  }
+})();
 </script>
 </body>
 </html>
