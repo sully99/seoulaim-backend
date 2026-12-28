@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEOULAIM 편집 엔진 (내부용)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 880px; padding: 32px 16px 64px; font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #1c1c1e; background: #fff; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 32px 0 8px; }
+  p { margin: 0; } .sub { color: #6b6b70; font-size: 14px; }
+  label { display: block; font-weight: 600; margin: 20px 0 6px; }
+  select, textarea, input[type=file] { width: 100%; padding: 10px 12px; border: 1px solid #c9c9ce; border-radius: 8px; font: inherit; background: #fff; }
+  button { font: inherit; font-weight: 600; padding: 10px 16px; border: 1px solid #1c1c1e; border-radius: 8px; background: #fff; color: #1c1c1e; cursor: pointer; }
+  button.main { width: 100%; margin-top: 24px; padding: 13px; background: #1c1c1e; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  #message { margin-top: 16px; } #message.error { color: #b42318; }
+  .scene { display: flex; gap: 14px; padding: 14px 0; border-top: 1px solid #e5e5ea; }
+  .scene img { width: 84px; height: 149px; object-fit: cover; border-radius: 8px; background: #eee; flex: none; }
+  .scene div { min-width: 0; } .scene b { font-weight: 600; }
+  dl { margin: 6px 0 0; display: grid; grid-template-columns: 2.4em 1fr; gap: 2px 8px; font-size: 14px; }
+  dt { color: #6b6b70; } dd { margin: 0; overflow-wrap: anywhere; }
+  ul { margin: 0; padding-left: 20px; font-size: 14px; }
+  pre { margin: 12px 0 0; padding: 14px; max-height: 480px; overflow: auto; border-radius: 8px; background: #f4f4f6; font-size: 13px; line-height: 1.5; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
+</head>
+<body>
+<h1>편집 엔진 (팀 내부용)</h1>
+<p class="sub">영상과 매장을 고르면 장면을 나누고 Claude가 편집 지시서를 씁니다.</p>
+
+<form id="form">
+  <label for="store">매장</label>
+  <select id="store" name="store">
+    {% for id, s in stores.items() %}<option value="{{ id }}">{{ s["가게이름"] }} ({{ s["지역"] }}, {{ s["업종"] }})</option>{% endfor %}
+  </select>
+  <label for="videos">영상 (여러 개 가능)</label>
+  <input id="videos" name="videos" type="file" accept="video/*" multiple required>
+  <label for="reviews">손님 감상평 (선택, 한 줄에 하나, 들은 그대로)</label>
+  <textarea id="reviews" name="reviews" rows="3"></textarea>
+  <button class="main" id="submit">편집 지시서 만들기</button>
+</form>
+<p id="message" role="status"></p>
+
+<section id="result" hidden>
+  <h2>장면과 자막</h2>
+  <p class="sub" id="summary"></p>
+  <div id="scenes"></div>
+  <div id="notes-box"><h2>확인할 것</h2><ul id="notes"></ul></div>
+  <h2>편집 지시서 (JSON)</h2>
+  <div class="actions"><button type="button" id="copy">복사</button><button type="button" id="save">파일로 저장</button></div>
+  <pre id="json" tabindex="0"></pre>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, props) => Object.assign(document.createElement(tag), text == null ? {} : { textContent: text }, props);
+const NAMES = { ko: "한", en: "영", ja: "일", zh: "중" };
+
+function say(text, error) {
+  $("message").textContent = text;
+  $("message").className = error ? "error" : "";
+}
+
+async function call(url, options) {
+  const res = await fetch(url, options).catch(() => { throw new Error("서버와 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요."); });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `서버 오류 (${res.status})`);
+  return data;
+}
+
+async function wait(id) {
+  for (let misses = 0; ; ) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let data;
+    try { data = await call(`/internal/jobs/${id}`); misses = 0; }
+    catch (e) { if (++misses >= 5) throw e; continue; }
+    if (data.state === "done") return data;
+    if (data.state === "failed") throw new Error(data.error);
+    say(data.step + "...");
+  }
+}
+
+function sceneRow(id, shots, s, title, captions) {
+  const row = el("div", null, { className: "scene" });
+  const shot = shots.find((x) => x["번호"] === s["장면_번호"]);
+  row.append(el("img", null, { src: `/internal/jobs/${id}/photos/${shot["사진"]}`, alt: `장면 ${s["장면_번호"]}` }));
+  const box = el("div");
+  box.append(el("b", title), el("p", `${s["영상"]}, ${s["시작"]}~${s["끝"]}초`, { className: "sub" }));
+  const list = el("dl");
+  for (const [k, words] of Object.entries(captions)) list.append(el("dt", NAMES[k]), el("dd", words.join(" / ")));
+  box.append(list);
+  row.append(box);
+  return row;
+}
+
+function show(id, data) {
+  const d = data.directive;
+  $("summary").textContent = `장면 ${d["장면"].length}개, 전체 ${d["전체_길이"]}초. 상단: ${d["상단"]["제목"]}, ${d["상단"]["박스"]}. 고유번호 자리: ${d["고유번호"]["위치"]}`;
+  $("scenes").replaceChildren(
+    ...d["장면"].map((s, i) => sceneRow(id, data.shots, s,
+      `${i + 1}. ${s["역할"]} (${s["종류"]}${s["강조"] ? ", 사장님 포인트" : ""}${s["얼굴흐림_필요"] ? ", 얼굴 흐림 필요" : ""})`, s["자막_언어별"])),
+    sceneRow(id, data.shots, d["클로징"], "클로징", { ko: [d["클로징"]["문구"], d["클로징"]["가게이름"]] }));
+  const notes = data.renderable ? data.notes : ["이 지시서로는 아직 영상을 만들 수 없습니다.", ...data.notes];
+  $("notes").replaceChildren(...notes.map((n) => el("li", n.replace(/^(확인:|-) /, ""))));
+  $("notes-box").hidden = !notes.length;
+  $("json").textContent = JSON.stringify(d, null, 2);
+  $("result").hidden = false;
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("submit").disabled = true;
+  $("result").hidden = true;
+  say("영상을 올리는 중...");
+  try {
+    const { job_id } = await call("/internal/jobs", { method: "POST", headers: { "X-Seoulaim": "internal" }, body: new FormData(e.target) });
+    show(job_id, await wait(job_id));
+    say("편집 지시서가 완성됐습니다.");
+  } catch (err) {
+    say(err.message, true);
+  } finally {
+    $("submit").disabled = false;
+  }
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("json").textContent); say("복사했습니다."); }
+  catch { say("복사하지 못했습니다. 파일로 저장을 써 주세요.", true); }
+});
+$("save").addEventListener("click", () => {
+  const a = el("a", null, { href: URL.createObjectURL(new Blob([$("json").textContent], { type: "application/json" })), download: "편집지시서.json" });
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+</script>
+</body>
+</html>

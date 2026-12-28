@@ -1,0 +1,36 @@
+"""내부용 작업 하나를 처리한다: 장면 나누기 -> Claude -> 편집 지시서. internal.py가 작업마다 따로 띄운다.
+사용: python3 write_directive.py <작업 폴더>"""
+import json
+import os
+import subprocess
+import sys
+from common import InputError, save_status
+from directive_ai import ask, build
+from shots import find_shots
+
+MAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill_extracted", "matjip-bold-shortform", "scripts", "make.py")
+
+
+def main(job_dir):
+    with open(os.path.join(job_dir, "job.json"), encoding="utf-8") as f:
+        job = json.load(f)
+    store, reviews = job["store"], job["reviews"]
+    photos = os.path.join(job_dir, "사진")
+    save_status(job_dir, state="running", step="장면을 나누는 중")
+    shots = find_shots(job["videos"], os.path.join(job_dir, "영상"), photos)
+    save_status(job_dir, state="running", step=f"Claude가 장면 {len(shots)}개를 보고 지시서를 쓰는 중")
+    directive = build(ask(store, reviews, shots, photos), store, reviews, shots)
+    path = os.path.join(job_dir, "directive.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(directive, f, ensure_ascii=False, indent=2)
+    # 영상으로 만들 수 있는 지시서인지 make.py의 점검을 그대로 돌린다
+    check = subprocess.run([sys.executable, MAKE, path, "--check"], capture_output=True, text=True)
+    notes = [x for x in (check.stdout + check.stderr).splitlines() if x.startswith(("확인:", "- "))]
+    save_status(job_dir, state="done", shots=shots, directive=directive, renderable=check.returncode == 0, notes=notes)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except InputError as e:
+        save_status(sys.argv[1], state="failed", error=str(e))
