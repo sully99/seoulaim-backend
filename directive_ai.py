@@ -20,6 +20,7 @@ KINDS = {"food": "음식", "exterior": "가게 전경", "interior": "내부", "p
 CAPTION_HEIGHT = {"middle": None, "top": 0.274, "bottom": 0.68}
 SHOT_SECONDS = (0.8, 1.6)     # 자막 한 조각의 길이
 CLOSING_SECONDS = 2.8
+QUOTED = re.compile(r"[“”\"]|손님(들)?(의|이|은)? ?(말|후기|그러|하는 말)|후기|다고 (하|해|했|합|그러)")     # 남의 말을 옮기는 말투
 CLOSING = {"ko": "꼭 다녀오세요", "en": "Don't miss it", "ja": "ぜひ行ってみてください", "zh": "一定要来尝尝"}
 
 
@@ -33,6 +34,7 @@ def arr(items):
 
 TEXT, NUMBER, INTEGER, BOOLEAN = ({"type": t} for t in ("string", "number", "integer", "boolean"))
 SCHEMA = obj(
+    hooks=arr(TEXT), script=TEXT,     # 바로 자막을 쓰지 않고 말을 먼저 다듬게 한다. 지시서에는 넣지 않는다
     top_box=obj(ko=TEXT, en=TEXT, ja=TEXT, zh=TEXT),
     storefront_shots=arr(INTEGER),
     # 문장을 장면보다 먼저 쓰게 하려고 이 순서로 둔다
@@ -52,18 +54,36 @@ SCHEMA = obj(
 RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏폼의 편집자입니다.
 장면 사진과 가게 정보를 보고 어떤 장면을 어떤 순서로 쓰고 무슨 자막을 넣을지 정합니다. 렌더링은 서버가 합니다.
 
-## 첫 장면은 위치 소개
+## 첫 문장은 후크
+첫 2~3초에 계속 볼지가 정해집니다. 첫 문장은 어디에 있는 어떤 가게인지 알리면서 "여기 뭐지?" 하고 멈추게 하는 말입니다.
+- 위치와 발견한 놀라움을 한 문장에 담습니다. 이 문장만 끝에 느낌표를 하나 써도 됩니다.
+  예: "성수역에서 걸어서 3분, 미친 카페 찾았어요!" = 성수역에서 걸어서 3분 / 미친 카페 찾았어요!
+  예: "신당역 7번 출구에서 10초면 곱이 꽉 찬 곱창집이 나와요" = 신당역 7번 출구에서 / 10초면 곱이 꽉 찬 / 곱창집이 나와요
+- 거리와 시간은 가게 정보의 위치_장점에 있는 것만 씁니다. 없으면 지어내지 말고 지역으로 말합니다. 예: "성수에서 미친 카페 찾았어요!"
+- "성수동에 있는 카페예요"처럼 정보만 알리는 말, 인사말, 바로 메뉴 설명으로 들어가는 말로 시작하지 않습니다.
+- hooks에 서로 다른 후크를 세 개 써 보고, 소리 내어 읽었을 때 가장 자연스럽고 궁금해지는 것을 첫 문장으로 씁니다. 예문을 그대로 베끼지 말고 이 가게에서 가장 센 사실이나 장면을 살립니다.
 - storefront_shots에 가게 앞, 간판, 역에서 가게로 가는 길이 보이는 사진 번호를 모두 적습니다. 없으면 비웁니다.
-- 하나라도 있으면 첫 문장은 반드시 그 사진으로 시작하는 위치 소개입니다. 가게 정보의 위치_장점을 씁니다. 역에서 걸어오는 사진이 있으면 그것을 먼저 쓰고, 없으면 가게 앞이나 간판 사진을 씁니다.
-  예: "신당역 7번 출구에서 걸어서 10초예요" = 신당역 7번 출구에서 / 걸어서 10초예요
-- 위치_장점이 없으면 거리나 시간을 지어내지 말고 지역과 업종으로 소개합니다. 예: "성수동에 있는 카페예요"
+- 가게 앞이나 길 사진이 있으면 첫 장면은 반드시 그 사진입니다. 역에서 걸어오는 사진이 있으면 그것을 먼저 씁니다. 후크의 뒤 조각은 가장 먹음직스럽거나 눈에 띄는 사진으로 넘겨도 됩니다.
+- 하나도 없으면 가장 먹음직스럽거나 눈에 띄는 사진을 첫 장면으로 쓰고, 그 위에 같은 후크를 얹습니다.
 - 가게 앞 사진이 하나뿐이면 첫 장면과 클로징에 같은 번호를 씁니다. 시작과 끝이 같은 가게 앞이라 자연스럽습니다.
+
+## 진짜 사람이 하는 말처럼
+- script에 영상 전체의 한국어 말을 먼저 이어서 씁니다. 친한 친구에게 "나 여기 다녀왔는데" 하고 들려주는 말입니다. 소리 내어 읽어 보고 걸리는 곳을 고친 다음 sentences에 나눠 담습니다.
+- 가게 정보를 그대로 읽지 말고, 손님이 무엇을 느끼고 할 수 있는지로 바꿔 말합니다.
+  어색함: "분위기가 차분해요" / 자연스러움: "차분한 분위기에서 조용히 수다 떨거나 공부할 수 있어요"
+  어색함: "크림이 올라간 라떼예요" / 자연스러움: "라떼 위에 크림이 듬뿍 올라가 있어요"
+- 화면에 보이는 것을 설명만 하는 말("커피를 만드는 모습이에요"), 광고지나 번역투("다양한 메뉴를 즐길 수 있어요", "특별한 경험을 선사해요")는 쓰지 않습니다.
+- 같은 말끝이나 "진짜", "미친" 같은 강조하는 말을 되풀이하지 않습니다. 센 말은 영상에 한두 번이면 충분합니다.
+
+## 손님 감상평은 내 말로 녹이기
+- 감상평은 영상에서 하는 말에 자연스럽게 녹입니다. "한 손님 말로는", "손님이 그러는데", "라는 후기까지"처럼 남의 말임을 알리는 말과 따옴표를 쓰지 않습니다.
+- 감상평의 뜻에서 자연스럽게 떠오르는 쓰임새까지는 풀어 써도 됩니다. 콘센트, 와이파이, 좌석 수, 가격, 영업시간, 재료처럼 확인해야 하는 사실은 감상평이나 가게 정보에 없으면 덧붙이지 않습니다.
 
 ## 자막은 문장부터
 영상 전체가 한 사람이 이어서 하는 말이어야 합니다. 보는 사람이 가장 불편해하는 것은 말을 하다 말고 다른 이야기로 넘어가는 자막입니다.
 - sentences에 말할 문장을 순서대로 씁니다. 문장마다 이야기 하나를 담고, 그 이야기를 끝맺은 뒤 다음 문장으로 갑니다.
 - 먼저 ko에 완결된 문장을 쓰고, 그 문장을 1~3개 장면의 captions로 자릅니다. 조각을 순서대로 이으면 문장과 글자가 같아야 합니다. en, ja, zh도 각각 완결된 문장으로 쓰고 같은 수의 조각으로 자릅니다. 조각은 그 언어의 어순대로 뜻이 묶이는 자리에서 자릅니다. ja는 조사를 다음 조각으로 넘기지 않습니다("タレに / ちょんと").
-- ko 문장은 "~해요", "~예요", "~죠"처럼 끝맺습니다. "~인데", "~해서", "~까지", "~먹으면"이나 메뉴 이름에서 문장을 끝내지 않습니다. 이런 말은 문장 중간에만 옵니다. 손님 감상평 문장은 따옴표를 닫으며 끝나도 됩니다.
+- ko 문장은 "~해요", "~예요", "~죠"처럼 끝맺습니다. "~인데", "~해서", "~까지", "~먹으면"이나 메뉴 이름에서 문장을 끝내지 않습니다. 이런 말은 문장 중간에만 옵니다.
 - 킥 메뉴는 뜸들이기와 이름 공개를 한 문장으로 잇습니다. "마지막에 먹는 거예요"처럼 이름 앞에서 문장을 닫지 않습니다.
 - 장면이 모자라 끝맺을 자리가 없으면 말을 줄여 짧은 문장으로 만들거나 그 이야기를 통째로 뺍니다.
 - 앞 문장과 뒤 문장이 이어지게 순서를 잡습니다. "근데"는 앞 이야기가 끝난 뒤에 씁니다. 마지막 문장은 "꼭 다녀오세요" 클로징으로 자연스럽게 넘어가야 합니다.
@@ -106,15 +126,20 @@ def letters(text):
     return re.sub(r"[\W_]+", "", clean(text)).lower()
 
 
-def broken_sentences(answer, shots):
-    """위치 소개로 시작하지 않거나 말이 끊긴 곳을 찾아 이유를 적는다. 끝맺음은 한국어만 보고, 다른 언어는 조각이 빠졌는지만 본다."""
+def broken_sentences(answer, store, shots):
+    """첫 문장이 소개가 아니거나, 감상평을 남의 말로 옮겼거나, 말이 끊긴 곳을 찾아 이유를 적는다. 끝맺음은 한국어만 보고, 다른 언어는 조각이 빠졌는지만 본다."""
     problems = []
     numbers = {s["번호"] for s in shots}
     fronts = [n for n in answer["storefront_shots"] if n in numbers]
     opening = next((x["shot"] for s in answer["sentences"] for x in s["scenes"]), None)
     if fronts and opening not in fronts:
-        problems.append(f"첫 장면이 위치 소개가 아닙니다. 가게 앞이나 길이 보이는 사진({', '.join(map(str, fronts))}번)으로 시작해야 합니다.")
+        problems.append(f"첫 장면이 가게 앞이 아닙니다. 가게 앞이나 길이 보이는 사진({', '.join(map(str, fronts))}번)으로 시작해야 합니다.")
+    places = {re.sub(r"(?<=..)동$", "", store["지역"]), *re.findall(r"\w+역", " ".join(store.get("위치_장점", {}).values()))}
+    if answer["sentences"] and not any(p in answer["sentences"][0]["ko"] for p in places):
+        problems.append(f"첫 문장 \"{clean(answer['sentences'][0]['ko'])}\"에 어디인지가 없습니다. 위치를 알리며 눈길을 끄는 후크로 시작해야 합니다.")
     for n, s in enumerate(answer["sentences"], 1):
+        if QUOTED.search(s["ko"]):
+            problems.append(f"{n}번째 문장 \"{clean(s['ko'])}\"이 손님 말을 옮기는 말투입니다. 따옴표 없이 직접 하는 말로 녹여 주세요.")
         pieces = [c for scene in s["scenes"] for c in scene["captions"]]
         if not pieces:
             problems.append(f"{n}번째 문장 \"{clean(s['ko'])}\"에 자막이 없습니다.")
@@ -125,7 +150,7 @@ def broken_sentences(answer, shots):
             if letters("".join(c[k] for c in pieces)) != letters(s[k]):
                 problems.append(f"{n}번째 문장의 {k} 조각을 이으면 문장과 다릅니다: \"{' / '.join(clean(c[k]) for c in pieces)}\"")
         last = clean(pieces[-1]["ko"])
-        if not re.search(r"([요죠]|니다)[.?!~]*[”\"]?$|[”\"]$", last):
+        if not re.search(r"([요죠]|니다)[.?!~]*$", last):
             problems.append(f"{n}번째 문장이 끝맺지 않고 \"{last}\"에서 끊깁니다.")
     return problems
 
@@ -165,7 +190,7 @@ def ask(store, reviews, shots, photo_dir, on_retry=lambda: None):
     messages = [{"role": "user", "content": content}]
     client = anthropic.Anthropic(timeout=240, max_retries=1)
     reply, answer = request_answer(client, messages)
-    problems = broken_sentences(answer, shots)
+    problems = broken_sentences(answer, store, shots)
     if not problems:
         return answer, []
     on_retry()
@@ -175,7 +200,7 @@ def ask(store, reviews, shots, photo_dir, on_retry=lambda: None):
         _, second = request_answer(client, messages)
     except InputError:
         return answer, problems     # 고쳐 쓰기에 실패해도 처음 답은 살린다
-    left = broken_sentences(second, shots)
+    left = broken_sentences(second, store, shots)
     return (second, left) if second["sentences"] and len(left) <= len(problems) else (answer, problems)
 
 
