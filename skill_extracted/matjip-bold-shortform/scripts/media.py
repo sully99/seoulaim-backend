@@ -1,4 +1,5 @@
 """ffmpeg 공통 설정과 원본 읽기. 512MB 서버에서 돌도록 메모리를 아끼는 값은 여기서만 관리한다."""
+import functools
 import json
 import os
 import subprocess
@@ -14,6 +15,13 @@ FFMPEG = ["ffmpeg", "-v", "error", "-y", "-filter_threads", "1", "-filter_comple
 
 def run(cmd):
     subprocess.run(FFMPEG + cmd, check=True)
+
+
+@functools.cache
+def out_queue():
+    """출력 쪽 대기열도 줄인다. 이 설정을 출력에 쓸 수 없는 예전 ffmpeg(4.x)는 붙이면 멈추므로 되는지 먼저 본다."""
+    p = subprocess.run(FFMPEG + ["-f", "lavfi", "-i", "color=s=16x16:d=0.1", *QUEUE, "-f", "null", "-"], capture_output=True)
+    return QUEUE if p.returncode == 0 else []
 
 
 def duration(p):
@@ -43,10 +51,10 @@ def shrink(path, t0, n, out):
     os.makedirs(out)
     run(ONE + QUEUE + ["-noautorotate", "-ss", f"{t0:.4f}", "-i", path, "-map", "0:v:0", "-vf",
                        f"fps={FPS},{fit(path, W, H)},scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p",
-                       "-frames:v", str(n), "-c:v", "mjpeg", *ONE, "-qmin", "1", "-q:v", "1", *QUEUE, os.path.join(out, "%05d.jpg")])
+                       "-frames:v", str(n), "-c:v", "mjpeg", *ONE, "-qmin", "1", "-q:v", "1", *out_queue(), os.path.join(out, "%05d.jpg")])
 
 
 def grade(path, out):
     """보정이 끝난 JPEG 묶음에 색감을 입혀 장면 파일로 만든다."""
     run(ONE + QUEUE + ["-f", "mjpeg", "-framerate", str(FPS), "-i", path, "-vf", GRADE + ",scale=out_range=tv,format=yuv420p",
-                       "-c:v", "libx264", *ONE, "-preset", "veryfast", "-crf", "12", *QUEUE, out])
+                       "-c:v", "libx264", *ONE, "-preset", "veryfast", "-crf", "12", *out_queue(), out])

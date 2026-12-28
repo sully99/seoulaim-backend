@@ -139,6 +139,24 @@ def photo(job_id, name):
     return send_from_directory(os.path.dirname(job_file(job_id, "사진")) + "/사진", name)
 
 
+TRACEBACK = "Traceback (most recent call last):"
+
+
+class RenderError(RuntimeError):
+    """make.py가 멈췄을 때의 출력. why는 화면에 그대로 보여 줄 이유"""
+    def __init__(self, code, log):
+        super().__init__(f"종료 코드 {code}\n{log[-3000:]}")
+        lines = [x.strip() for x in log.splitlines() if x.strip()]
+        if code in (-9, 247) or "SIGKILL" in log:     # 247: make.py가 띄운 clip.py가 강제로 꺼졌을 때
+            self.why = "서버가 작업을 강제로 껐습니다. 메모리가 모자랐을 가능성이 큽니다."
+        elif "지시서를 고쳐야 합니다:" in lines:
+            self.why = " ".join(lines[lines.index("지시서를 고쳐야 합니다:"):])
+        else:
+            if TRACEBACK in lines[1:]:     # ffmpeg가 남긴 이유는 파이썬 오류 바로 위에 있다
+                lines = [" ".join(lines[:lines.index(TRACEBACK)][-3:])]
+            self.why = lines[-1][-400:] if lines else f"종료 코드 {code}"
+
+
 def render(job_dir, languages, logger):
     """언어마다 영상을 하나씩 만든다. 장면 보정은 첫 언어에서 한 번만 하고 나머지는 자막만 바꾼다."""
     directive = os.path.join(job_dir, "directive.json")
@@ -151,7 +169,8 @@ def render(job_dir, languages, logger):
         try:
             for lang in languages:
                 with open(log_path, "w", encoding="utf-8") as log:
-                    p = subprocess.Popen([sys.executable, MAKE, directive, "--lang", lang], stdout=log, stderr=subprocess.STDOUT)
+                    p = subprocess.Popen([sys.executable, MAKE, directive, "--lang", lang], stdout=log, stderr=subprocess.STDOUT,
+                                         env={**os.environ, "PYTHONUNBUFFERED": "1"})
                 while p.poll() is None:
                     with open(log_path, encoding="utf-8", errors="replace") as f:
                         made = len(re.findall(r"^  \d+\. ", f.read(), re.M))
@@ -160,13 +179,14 @@ def render(job_dir, languages, logger):
                     time.sleep(2)
                 if p.returncode:
                     with open(log_path, encoding="utf-8", errors="replace") as f:
-                        raise RuntimeError(f.read()[-3000:])
+                        raise RenderError(p.returncode, f.read())
         finally:
             WORK_LOCK.release()
         save_status(job_dir, "render", state="done", languages=languages)
-    except Exception:
+    except Exception as e:
         logger.exception("내부용 영상 제작 실패: %s", job_dir)
-        save_status(job_dir, "render", state="failed", error="영상을 만들지 못했습니다. 서버 로그를 확인해 주세요.")
+        why = getattr(e, "why", "서버 로그를 확인해 주세요.")
+        save_status(job_dir, "render", state="failed", error=f"영상을 만들지 못했습니다. 이유: {why}")
 
 
 @internal.post("/jobs/<job_id>/videos")
