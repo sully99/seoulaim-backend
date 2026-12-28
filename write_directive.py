@@ -19,13 +19,15 @@ def main(job_dir):
     save_status(job_dir, state="running", step="장면을 나누는 중")
     shots = find_shots(job["videos"], os.path.join(job_dir, "영상"), photos)
     save_status(job_dir, state="running", step=f"Claude가 장면 {len(shots)}개를 보고 지시서를 쓰는 중")
-    directive = build(ask(store, reviews, shots, photos), store, reviews, shots)
+    answer, broken = ask(store, reviews, shots, photos,
+                         on_retry=lambda: save_status(job_dir, state="running", step="말이 끊긴 자막이 있어 Claude가 고쳐 쓰는 중"))
+    directive = build(answer, store, reviews, shots)
     path = os.path.join(job_dir, "directive.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(directive, f, ensure_ascii=False, indent=2)
     # 영상으로 만들 수 있는 지시서인지 make.py의 점검을 그대로 돌린다
     check = subprocess.run([sys.executable, MAKE, path, "--check"], capture_output=True, text=True)
-    notes = [x for x in (check.stdout + check.stderr).splitlines() if x.startswith(("확인:", "- "))]
+    notes = [f"자막: {x}" for x in broken] + [x for x in (check.stdout + check.stderr).splitlines() if x.startswith(("확인:", "- "))]
     save_status(job_dir, state="done", shots=shots, directive=directive, renderable=check.returncode == 0, notes=notes)
 
 
