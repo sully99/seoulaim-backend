@@ -6,6 +6,9 @@ import threading
 import time
 import unicodedata
 
+# 손님이 보는 화면의 주소 (Vercel)
+SITE_URL = os.environ.get("SITE_URL", "https://seoulaim-m1-kappa.vercel.app").rstrip("/")
+
 # 512MB 서버라서 영상 작업은 한 번에 하나만 돌린다
 WORK_LOCK = threading.Lock()
 

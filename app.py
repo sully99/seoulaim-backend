@@ -2,12 +2,14 @@ import json
 import os
 import re
 import subprocess
+import threading
 import uuid
 from datetime import datetime
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-from common import WORK_LOCK, InputError, clean, save_videos
-from internal import internal
+from common import WORK_LOCK, InputError, clean, save_status, save_videos
+from internal import internal, keep_awake, read_status, render
+from mail import can_send, send_done
 from visits import visits
 
 app = Flask(__name__)
@@ -164,12 +166,24 @@ def failure(message, status, **extra):
     return jsonify({"success": False, "error": message, **extra}), status
 
 
+def make_and_notify(job_id, store_name, email, language):
+    """영상을 만들고, 완성되면 이메일로 알린다. 알림이 실패해도 완성된 영상은 그대로다."""
+    render(os.path.join(JOBS_DIR, job_id), ["ko"], app.logger)
+    try:
+        if email and read_status(JOBS_DIR, job_id, "render")["state"] == "done":
+            send_done(email, job_id, store_name, language)
+    except Exception as e:
+        app.logger.error("완성 이메일 실패 %s: %s %s", job_id, type(e).__name__, e)
+
+
 @app.route("/create", methods=["POST"])
 def create():
     """영상과 가게 정보, 손님 감상을 받아 숏폼을 만든다.
 
     videos (필수, 여러 개), store_name (필수), region, region_en, category, station_info,
     signature_menu, point1~3, feelings (JSON 배열), review 또는 review1~3
+    background=1이면 영상을 뒤에서 만들고 바로 202 {"success": true, "job_id", "notify"}를 돌려준다.
+    상태는 GET /create/<job_id>. email을 함께 보내면 완성됐을 때 language로 메일을 보내고, 보낼 수 있으면 notify가 true다.
     실패하면 4xx/5xx와 {"success": false, "error": "사용자에게 보여 줄 문장"}을 돌려준다.
     """
     form = request.form
@@ -185,7 +199,7 @@ def create():
     except InputError as e:
         return failure(str(e), 400)
 
-    job_id = datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
+    job_id = datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex     # 결과 링크를 짐작해서 열 수 없게 길게 쓴다
     job_dir = os.path.join(JOBS_DIR, job_id)
     video_dir = os.path.join(job_dir, "영상")
     os.makedirs(video_dir, exist_ok=True)
@@ -224,6 +238,16 @@ def create():
     with open(directive_path, "w", encoding="utf-8") as fp:
         json.dump(directive, fp, ensure_ascii=False, indent=2)
 
+    if form.get("background") == "1" and not run_check_only:
+        save_status(job_dir, "render", state="running", step="앞선 작업을 기다리는 중")
+        keep_awake()
+        # 이메일 주소는 어디에도 저장하지 않고 넘겨만 준다
+        email = form.get("email", "").strip()
+        email = email if can_send(email) else ""
+        threading.Thread(target=make_and_notify, args=(job_id, info["store_name"], email, form.get("language", "ko")),
+                         daemon=True).start()
+        return jsonify({"success": True, "job_id": job_id, "notify": bool(email)}), 202
+
     cmd = ["python3", MAKE_SCRIPT, directive_path]
     if run_check_only:
         cmd.append("--check")
@@ -250,9 +274,26 @@ def create():
     })
 
 
+@app.get("/create/<job_id>")
+def create_status(job_id):
+    """{"state": "running" | "done" | "failed" | "gone"}. 끝났으면 captions와 video_url도 준다."""
+    data = read_status(JOBS_DIR, job_id, "render") if re.fullmatch(r"\w+", job_id) else None
+    if not data:
+        return jsonify({"state": "gone"}), 404     # 없는 작업이거나, 서버가 다시 켜지면서 지워진 작업
+    if data["state"] != "done":
+        return jsonify({"state": data["state"]})     # 자세한 이유는 서버 로그에 있다
+    with open(os.path.join(JOBS_DIR, job_id, "directive.json"), encoding="utf-8") as fp:
+        directive = json.load(fp)
+    return jsonify({
+        "state": "done",
+        "captions": [text for scene in directive["장면"] for text, _ in scene["자막"]],
+        "video_url": f"/jobs/{job_id}/{directive['출력']}",
+    })
+
+
 @app.route("/jobs/<job_id>/<path:filename>")
 def serve_job_file(job_id, filename):
-    return send_from_directory(os.path.join(JOBS_DIR, job_id), filename)
+    return send_from_directory(os.path.join(JOBS_DIR, job_id), filename, as_attachment="download" in request.args)
 
 
 if __name__ == "__main__":

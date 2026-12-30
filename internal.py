@@ -14,12 +14,11 @@ from datetime import datetime
 from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, send_from_directory
 import psycopg
 import visits
-from common import WORK_LOCK, InputError, clean, save_status, save_videos
+from common import SITE_URL, WORK_LOCK, InputError, clean, save_status, save_videos
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JOBS = os.path.join(HERE, "internal_jobs")
 MAKE = os.path.join(HERE, "skill_extracted", "matjip-bold-shortform", "scripts", "make.py")
-SITE_URL = os.environ.get("SITE_URL", "https://seoulaim-m1-kappa.vercel.app").rstrip("/")    # 손님이 보는 화면의 주소 (Vercel)
 LANGUAGES = {"ko": "한국어", "en": "영어", "ja": "일본어", "zh": "중국어"}
 TYPED = "new"            # 매장 칸에서 "직접 입력"을 고른 값
 START_LOCK = threading.Lock()
@@ -154,14 +153,22 @@ def job_file(job_id, name):
     return path
 
 
-def progress(job_id, name):
-    path = os.path.join(JOBS, job_id, name + ".json")
-    if not re.fullmatch(r"\w+", job_id) or not os.path.exists(path):
-        return jsonify({"state": "failed", "error": GONE}), 404
+def read_status(folder, job_id, name):
+    """작업의 진행 상태. 없으면 None. job_id는 부르는 쪽이 확인한다."""
+    path = os.path.join(folder, job_id, name + ".json")
+    if not os.path.exists(path):
+        return None
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if data["state"] == "running" and time.time() - data["time"] > LOST_AFTER:
         data = {"state": "failed", "error": "작업이 중간에 끊겼습니다. 다시 만들어 주세요."}
+    return data
+
+
+def progress(job_id, name):
+    data = read_status(JOBS, job_id, name) if re.fullmatch(r"\w+", job_id) else None
+    if not data:
+        return jsonify({"state": "failed", "error": GONE}), 404
     # jsonify는 항목을 가나다순으로 바꿔서 지시서를 읽기 어렵게 만든다
     return Response(json.dumps(data, ensure_ascii=False), mimetype="application/json")
 
