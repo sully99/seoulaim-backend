@@ -33,6 +33,19 @@
   <input id="number" name="number" pattern="[0-9A-Za-z]{6}" maxlength="6" autocomplete="off">
   <button>저장</button>
 </form>
+<h2>매장별 QR과 방문 혜택</h2>
+<p class="sub">혜택은 손님 언어로 보입니다. 영어, 일본어, 중국어를 비우면 영어, 영어도 없으면 한국어가 나옵니다.</p>
+{% for id, s in stores.items() %}{% set b = data.benefits.get(id, {}) %}
+<form method="post">
+  <input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="form" value="benefit"><input type="hidden" name="store" value="{{ id }}">
+  <p style="margin-top: 24px"><b>{{ s["가게이름"] }}</b> · <a href="{{ site }}/s/{{ id }}/qr" target="_blank" rel="noopener">QR 받기</a> · <a href="{{ site }}/s/{{ id }}" target="_blank" rel="noopener">손님 화면 보기</a></p>
+  {% for k, name in [("ko", "한국어"), ("en", "영어"), ("ja", "일본어"), ("zh", "중국어(간체)")] %}
+  <label for="{{ id }}-{{ k }}">방문 혜택 {{ name }}</label>
+  <input id="{{ id }}-{{ k }}" name="{{ k }}" maxlength="100" value="{{ b.get(k, "") }}" autocomplete="off">
+  {% endfor %}
+  <button>혜택 저장</button>
+</form>
+{% endfor %}
 <h2>고유번호별 인증 수</h2>
 <div class="table"><table><tr><th>고유번호</th><th>매장</th><th>방문 인증</th></tr>
 {% for n in data.numbers %}<tr><td>{{ n.number }}</td><td>{{ stores.get(n.store_id, {}).get("가게이름", n.store_id) }}</td><td>{{ n.visits }}</td></tr>{% else %}<tr><td colspan="3">아직 등록한 번호가 없습니다.</td></tr>{% endfor %}</table></div>

@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash, generate_password_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+LANGUAGES = ("ko", "en", "ja", "zh")
 SNS = ("instagram", "youtube", "tiktok", "xiaohongshu", "other")
 DAILY_LIMIT = 3             # 같은 기기가 하루(한국 시간)에 인증할 수 있는 횟수
 # PIN을 이만큼 틀리면 LOCK_MINUTES분 동안 잠근다. 기기 값은 손님이 지울 수 있어서 매장 전체 한도도 둔다.
@@ -21,6 +22,7 @@ DEVICE_TRIES, STORE_TRIES, LOCK_MINUTES = 5, 30, 10
 
 SCHEMA = """
 create table if not exists store_pins (store_id text primary key, pin_hash text not null);
+create table if not exists store_benefits (store_id text primary key, ko text not null, en text not null, ja text not null, zh text not null);
 create table if not exists video_numbers (number text primary key, store_id text not null, created_at timestamptz not null default now());
 create table if not exists visits (
     id uuid primary key, store_id text not null, number text not null references video_numbers(number),
@@ -92,7 +94,13 @@ def store(store_id):
     s = stores().get(store_id)
     if not s:
         return fail("unknown_store", 404)
-    return jsonify({"id": store_id, "name": s["가게이름"], "region": s["지역"], "region_en": s["지역_영문"]})
+    try:
+        with connect() as db:
+            benefit = db.execute("select ko, en, ja, zh from store_benefits where store_id = %s", (store_id,)).fetchone()
+    except (NoDatabase, psycopg.Error) as e:
+        current_app.logger.error("방문 혜택을 읽지 못했습니다: %s", e)
+        benefit = None      # 혜택을 못 읽어도 매장 페이지는 열려야 한다
+    return jsonify({"id": store_id, "name": s["가게이름"], "region": s["지역"], "region_en": s["지역_영문"], "benefit": benefit})
 
 
 @visits.post("")
@@ -160,6 +168,15 @@ def set_pin(store_id, pin):
                    (store_id, generate_password_hash(pin, "pbkdf2:sha256:100000")))
 
 
+def set_benefit(store_id, benefit):
+    """{"ko", "en", "ja", "zh"} 방문 혜택 문구를 저장한다. 모두 비면 혜택을 지운다."""
+    with connect() as db:
+        db.execute("delete from store_benefits where store_id = %s", (store_id,))
+        if any(benefit.values()):
+            db.execute("insert into store_benefits (store_id, ko, en, ja, zh) values (%s, %s, %s, %s, %s)",
+                       (store_id, *(benefit[k] for k in LANGUAGES)))
+
+
 def add_number(number, store_id):
     """고유번호를 매장에 등록한다. 이미 다른 매장의 번호면 False."""
     with connect() as db:
@@ -170,6 +187,7 @@ def add_number(number, store_id):
 def overview():
     with connect() as db:
         return {
+            "benefits": {r["store_id"]: r for r in db.execute("select * from store_benefits")},
             "pins": [r["store_id"] for r in db.execute("select store_id from store_pins")],
             "numbers": db.execute("""select n.number, n.store_id, count(v.confirmed_at) visits from video_numbers n
                 left join visits v using (number) group by n.number, n.store_id, n.created_at order by n.created_at desc limit 100""").fetchall(),
