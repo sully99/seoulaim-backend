@@ -19,6 +19,7 @@ from common import WORK_LOCK, InputError, clean, save_status, save_videos
 HERE = os.path.dirname(os.path.abspath(__file__))
 JOBS = os.path.join(HERE, "internal_jobs")
 MAKE = os.path.join(HERE, "skill_extracted", "matjip-bold-shortform", "scripts", "make.py")
+SITE_URL = os.environ.get("SITE_URL", "https://seoulaim-m1-kappa.vercel.app").rstrip("/")    # 손님이 보는 화면의 주소 (Vercel)
 LANGUAGES = {"ko": "한국어", "en": "영어", "ja": "일본어", "zh": "중국어"}
 TYPED = "new"            # 매장 칸에서 "직접 입력"을 고른 값
 START_LOCK = threading.Lock()
@@ -285,7 +286,17 @@ def visit_page():
     """운영자 페이지(M2)가 생기기 전까지 PIN과 고유번호를 넣고 기록을 보는 화면"""
     message, data = "", None
     try:
-        if request.method == "POST":
+        if request.method == "POST" and request.form.get("form") == "benefit":
+            store_id = request.form.get("store", "")
+            benefit = {k: request.form.get(k, "").strip() for k in visits.LANGUAGES}
+            if store_id not in stores() or any(len(v) > 100 for v in benefit.values()):
+                message = "혜택은 언어마다 100자까지 적을 수 있습니다."
+            elif any(benefit.values()) and not benefit["ko"]:
+                message = "한국어 혜택을 먼저 적어 주세요."
+            else:
+                visits.set_benefit(store_id, benefit)
+                message = "방문 혜택을 저장했습니다." if benefit["ko"] else "방문 혜택을 지웠습니다."
+        elif request.method == "POST":
             store_id, pin, number = (request.form.get(k, "").strip() for k in ("store", "pin", "number"))
             number = number.upper()
             if store_id not in stores() or (pin and not re.fullmatch(r"[0-9]{4}", pin)) or (number and not re.fullmatch(r"[0-9A-Z]{6}", number)):
@@ -305,4 +316,4 @@ def visit_page():
     except psycopg.Error as e:
         current_app.logger.error("방문 인증 DB 오류: %s", e)
         message = "데이터베이스에 연결하지 못했습니다. DATABASE_URL을 확인해 주세요."
-    return render_template("visits.html", stores=stores(), data=data, message=message, token=form_token())
+    return render_template("visits.html", stores=stores(), data=data, message=message, token=form_token(), site=SITE_URL)
