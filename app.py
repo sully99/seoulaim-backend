@@ -9,13 +9,15 @@ from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from common import WORK_LOCK, InputError, clean, save_status, save_videos
 from internal import internal, keep_awake, read_status, render
-from mail import can_send, send_done
+import kakao
+import mail
 from visits import visits
 
 app = Flask(__name__)
 # 모든 프론트엔드 도메인에서의 API 요청 허용 (배포 후 필요 시 Vercel 주소로 제한 가능)
 CORS(app)
 app.register_blueprint(internal)
+app.register_blueprint(kakao.kakao)
 app.register_blueprint(visits)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -166,14 +168,15 @@ def failure(message, status, **extra):
     return jsonify({"success": False, "error": message, **extra}), status
 
 
-def make_and_notify(job_id, store_name, email, language):
-    """영상을 만들고, 완성되면 이메일로 알린다. 알림이 실패해도 완성된 영상은 그대로다."""
+def make_and_notify(job_id, store_name, notify, to, language):
+    """영상을 만들고, 완성되면 로그인한 방법(notify)대로 카카오톡이나 이메일로 알린다. to는 카카오 로그인 값이나 이메일 주소.
+    알림이 실패해도 완성된 영상은 그대로다."""
     render(os.path.join(JOBS_DIR, job_id), ["ko"], app.logger)
     try:
-        if email and read_status(JOBS_DIR, job_id, "render")["state"] == "done":
-            send_done(email, job_id, store_name, language)
+        if notify and read_status(JOBS_DIR, job_id, "render")["state"] == "done":
+            {"kakao": kakao, "email": mail}[notify].send_done(to, job_id, store_name, language)
     except Exception as e:
-        app.logger.error("완성 이메일 실패 %s: %s %s", job_id, type(e).__name__, e)
+        app.logger.error("완성 알림 실패 %s(%s): %s %s", job_id, notify, type(e).__name__, e)
 
 
 @app.route("/create", methods=["POST"])
@@ -183,7 +186,8 @@ def create():
     videos (필수, 여러 개), store_name (필수), region, region_en, category, station_info,
     signature_menu, point1~3, feelings (JSON 배열), review 또는 review1~3
     background=1이면 영상을 뒤에서 만들고 바로 202 {"success": true, "job_id", "notify"}를 돌려준다.
-    상태는 GET /create/<job_id>. email을 함께 보내면 완성됐을 때 language로 메일을 보내고, 보낼 수 있으면 notify가 true다.
+    상태는 GET /create/<job_id>. session(카카오 로그인 값)이나 email을 함께 보내면 완성됐을 때 language로 알린다.
+    notify는 알릴 방법이다: "kakao", "email", 알릴 수 없으면 "".
     실패하면 4xx/5xx와 {"success": false, "error": "사용자에게 보여 줄 문장"}을 돌려준다.
     """
     form = request.form
@@ -241,12 +245,12 @@ def create():
     if form.get("background") == "1" and not run_check_only:
         save_status(job_dir, "render", state="running", step="앞선 작업을 기다리는 중")
         keep_awake()
-        # 이메일 주소는 어디에도 저장하지 않고 넘겨만 준다
-        email = form.get("email", "").strip()
-        email = email if can_send(email) else ""
-        threading.Thread(target=make_and_notify, args=(job_id, info["store_name"], email, form.get("language", "ko")),
+        # 로그인 값과 이메일은 누구나 볼 수 있는 작업 폴더에 쓰지 않고 넘겨만 준다
+        session, email = form.get("session", "").strip(), form.get("email", "").strip()
+        notify, to = ("kakao", session) if kakao.logged_in(session) else ("email", email) if mail.can_send(email) else ("", "")
+        threading.Thread(target=make_and_notify, args=(job_id, info["store_name"], notify, to, form.get("language", "ko")),
                          daemon=True).start()
-        return jsonify({"success": True, "job_id": job_id, "notify": bool(email)}), 202
+        return jsonify({"success": True, "job_id": job_id, "notify": notify}), 202
 
     cmd = ["python3", MAKE_SCRIPT, directive_path]
     if run_check_only:
