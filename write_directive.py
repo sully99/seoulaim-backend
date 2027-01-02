@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 from common import InputError, save_status
-from directive_ai import ask, build
+from directive_ai import LANGS, ask, build
 from shots import find_shots
 
 MAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill_extracted", "matjip-bold-shortform", "scripts", "make.py")
@@ -15,13 +15,14 @@ def main(job_dir):
     with open(os.path.join(job_dir, "job.json"), encoding="utf-8") as f:
         job = json.load(f)
     store, reviews = job["store"], job["reviews"]
+    langs = tuple(job.get("languages", LANGS))
     photos = os.path.join(job_dir, "사진")
     save_status(job_dir, state="running", step="장면을 나누는 중")
     shots = find_shots(job["videos"], os.path.join(job_dir, "영상"), photos)
     save_status(job_dir, state="running", step=f"Claude가 장면 {len(shots)}개를 보고 지시서를 쓰는 중")
     answer, broken = ask(store, reviews, shots, photos,
-                         on_retry=lambda: save_status(job_dir, state="running", step="어색한 곳이 있어 Claude가 고쳐 쓰는 중"))
-    directive = build(answer, store, reviews, shots)
+                         on_retry=lambda: save_status(job_dir, state="running", step="어색한 곳이 있어 Claude가 고쳐 쓰는 중"), langs=langs)
+    directive = build(answer, store, reviews, shots, langs)
     faces = [str(i) for i, s in enumerate(directive["장면"], 1) if s["얼굴흐림_필요"]]
     faces += ["클로징"] if directive["클로징"]["얼굴흐림_필요"] else []
     path = os.path.join(job_dir, "directive.json")

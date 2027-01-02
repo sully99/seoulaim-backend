@@ -104,8 +104,12 @@ def gone(_):
 
 def run(job_dir, logger):
     """작업을 별도 프로그램으로 돌린다. 끝나면 쓰던 메모리가 모두 돌아와서 뒤이은 영상 제작에 영향이 없다."""
-    with WORK_LOCK:
+    while not WORK_LOCK.acquire(timeout=60):     # 앞선 영상이 길어져도 끊긴 것으로 보이지 않게 한다
+        save_status(job_dir, state="running", step="앞선 작업을 기다리는 중")
+    try:
         p = subprocess.run([sys.executable, os.path.join(HERE, "write_directive.py"), job_dir], stderr=subprocess.PIPE, text=True)
+    finally:
+        WORK_LOCK.release()
     if p.returncode:
         logger.error("내부용 지시서 작업 실패: %s\n%s", job_dir, p.stderr)
         save_status(job_dir, state="failed", error="지시서를 만들지 못했습니다. 서버 로그를 확인해 주세요.")
