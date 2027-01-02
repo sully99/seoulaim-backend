@@ -34,23 +34,37 @@ def arr(items):
 
 
 TEXT, NUMBER, INTEGER, BOOLEAN = ({"type": t} for t in ("string", "number", "integer", "boolean"))
-SCHEMA = obj(
-    hooks=arr(TEXT), script=TEXT,     # 바로 자막을 쓰지 않고 말을 먼저 다듬게 한다. 지시서에는 넣지 않는다
-    top_box=obj(ko=TEXT, en=TEXT, ja=TEXT, zh=TEXT),
-    storefront_shots=arr(INTEGER),
-    # 문장을 장면보다 먼저 쓰게 하려고 이 순서로 둔다
-    sentences=arr(obj(
-        ko=TEXT, en=TEXT, ja=TEXT, zh=TEXT,
-        scenes=arr(obj(
-            shot=INTEGER, role=TEXT, kind={"type": "string", "enum": list(KINDS)},
-            captions=arr(obj(ko=TEXT, en=TEXT, ja=TEXT, zh=TEXT, seconds=NUMBER)),
-            caption_position={"type": "string", "enum": list(CAPTION_HEIGHT)},
-            owner_point=BOOLEAN, review_number=INTEGER, blur_faces=BOOLEAN,
+
+
+def schema(langs):
+    """Claude가 채울 답의 모양. 쓰지 않을 언어는 묻지 않아서 그만큼 빨리 끝난다."""
+    words = {k: TEXT for k in langs}
+    return obj(
+        hooks=arr(TEXT), script=TEXT,     # 바로 자막을 쓰지 않고 말을 먼저 다듬게 한다. 지시서에는 넣지 않는다
+        top_box=obj(**words),
+        storefront_shots=arr(INTEGER),
+        # 문장을 장면보다 먼저 쓰게 하려고 이 순서로 둔다
+        sentences=arr(obj(
+            **words,
+            scenes=arr(obj(
+                shot=INTEGER, role=TEXT, kind={"type": "string", "enum": list(KINDS)},
+                captions=arr(obj(**words, seconds=NUMBER)),
+                caption_position={"type": "string", "enum": list(CAPTION_HEIGHT)},
+                owner_point=BOOLEAN, review_number=INTEGER, blur_faces=BOOLEAN,
+            )),
         )),
-    )),
-    closing_shot=INTEGER, closing_blur_faces=BOOLEAN,
-    unused=arr(obj(shot=INTEGER, reason=TEXT)),
-)
+        closing_shot=INTEGER, closing_blur_faces=BOOLEAN,
+        unused=arr(obj(shot=INTEGER, reason=TEXT)),
+    )
+
+
+# 국내 손님용. RULES 뒤에 붙여 앞의 규칙보다 우선하게 한다
+KOREAN_ONLY = """
+
+## 이번 영상은 한국어만
+- 보는 사람은 외국인 관광객이 아니라 SNS에서 맛집 영상을 넘겨 보는 한국인입니다. 한국인이 이미 아는 음식이나 문화는 설명하지 않습니다.
+- ko만 씁니다. 위에서 en, ja, zh에 대해 말한 것은 무시합니다.
+"""
 
 RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏폼의 편집자입니다.
 장면 사진과 가게 정보를 보고 어떤 장면을 어떤 순서로 쓰고 무슨 자막을 넣을지 정합니다. 렌더링은 서버가 합니다.
@@ -118,9 +132,9 @@ RULES = """당신은 외국인 관광객에게 골목 맛집을 소개하는 숏
 """
 
 
-def rules():
+def rules(langs):
     text = open(SKILL, encoding="utf-8").read()
-    return RULES + text[text.index("## 장면 고르기"):text.index("## 확인할 것")]
+    return RULES + text[text.index("## 장면 고르기"):text.index("## 확인할 것")] + (KOREAN_ONLY if langs == ("ko",) else "")
 
 
 def letters(text):
@@ -128,7 +142,7 @@ def letters(text):
     return re.sub(r"[\W_]+", "", clean(text)).lower()
 
 
-def broken_sentences(answer, store, shots):
+def broken_sentences(answer, store, shots, langs=LANGS):
     """첫 문장이 소개가 아니거나, 감상평을 남의 말로 옮겼거나, 말이 끊긴 곳을 찾아 이유를 적는다. 끝맺음은 한국어만 보고, 다른 언어는 조각이 빠졌는지만 본다."""
     problems = []
     numbers = {s["번호"] for s in shots}
@@ -148,7 +162,7 @@ def broken_sentences(answer, store, shots):
             continue
         # 없는 사진을 고른 장면은 build에서 빠져 문장에 구멍이 난다
         problems += [f"{n}번째 문장이 없는 사진 {x['shot']}번을 골랐습니다." for x in s["scenes"] if x["shot"] not in numbers]
-        for k in LANGS:
+        for k in langs:
             if letters("".join(c[k] for c in pieces)) != letters(s[k]):
                 problems.append(f"{n}번째 문장의 {k} 조각을 이으면 문장과 다릅니다: \"{' / '.join(clean(c[k]) for c in pieces)}\"")
         last = clean(pieces[-1]["ko"])
@@ -157,12 +171,12 @@ def broken_sentences(answer, store, shots):
     return problems
 
 
-def request_answer(client, messages):
+def request_answer(client, messages, langs):
     """Claude에 한 번 물어 (답 원문, dict)를 돌려준다."""
     try:
         with client.messages.stream(
-            model=MODEL, max_tokens=32000, system=rules(),
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+            model=MODEL, max_tokens=32000, system=rules(langs),
+            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema(langs)}},
             messages=messages,
         ) as stream:
             reply = stream.get_final_message()
@@ -179,7 +193,7 @@ def request_answer(client, messages):
     return reply.content, json.loads("".join(b.text for b in reply.content if b.type == "text"))
 
 
-def ask(store, reviews, shots, photo_dir, on_retry=lambda: None):
+def ask(store, reviews, shots, photo_dir, on_retry=lambda: None, langs=LANGS):
     """(Claude의 답, 고쳐 쓴 뒤에도 남은 끊긴 문장 목록)을 돌려준다."""
     content = []
     for s in shots:
@@ -191,22 +205,22 @@ def ask(store, reviews, shots, photo_dir, on_retry=lambda: None):
     content.append({"type": "text", "text": f"가게 정보:\n{info}\n\n이 장면들로 편집 지시서를 써 주세요."})
     messages = [{"role": "user", "content": content}]
     client = anthropic.Anthropic(timeout=240, max_retries=1)
-    reply, answer = request_answer(client, messages)
-    problems = broken_sentences(answer, store, shots)
+    reply, answer = request_answer(client, messages, langs)
+    problems = broken_sentences(answer, store, shots, langs)
     if not problems:
         return answer, []
     on_retry()
     messages += [{"role": "assistant", "content": reply},
                  {"role": "user", "content": "고칠 곳이 있습니다. 아래를 고쳐서 지시서 전체를 다시 써 주세요.\n- " + "\n- ".join(problems)}]
     try:
-        _, second = request_answer(client, messages)
+        _, second = request_answer(client, messages, langs)
     except InputError:
         return answer, problems     # 고쳐 쓰기에 실패해도 처음 답은 살린다
-    left = broken_sentences(second, store, shots)
+    left = broken_sentences(second, store, shots, langs)
     return (second, left) if second["sentences"] and len(left) <= len(problems) else (answer, problems)
 
 
-def build(answer, store, reviews, shots):
+def build(answer, store, reviews, shots, langs=LANGS):
     """Claude의 답을 '편집 지시서 형식 v1'에 옮긴다. 형식에 없던 항목은 새 이름으로 덧붙이기만 해서 make.py가 그대로 읽는다."""
     by_number = {s["번호"]: s for s in shots}
 
@@ -225,7 +239,7 @@ def build(answer, store, reviews, shots):
     for a in (scene for sentence in answer["sentences"] for scene in sentence["scenes"]):
         pieces = []
         for c in a["captions"]:
-            words = {k: clean(c[k]) for k in LANGS}
+            words = {k: clean(c[k]) for k in langs}
             if words["ko"]:
                 pieces.append((words, round(min(max(c["seconds"], SHOT_SECONDS[0]), SHOT_SECONDS[1]), 2)))
         if a["shot"] not in by_number or not pieces:
@@ -238,7 +252,7 @@ def build(answer, store, reviews, shots):
             "역할": clean(a["role"]), "사용": True, "종류": KINDS[a["kind"]],
             **source(a["shot"], sum(sec for _, sec in pieces), scenes[-1] if scenes else None),
             "자막": [[w["ko"], sec] for w, sec in pieces],
-            "자막_언어별": {k: [w[k] for w, _ in pieces] for k in LANGS},
+            "자막_언어별": {k: [w[k] for w, _ in pieces] for k in langs},
             "강조": a["owner_point"], "얼굴흐림_필요": a["blur_faces"],
         }
         if CAPTION_HEIGHT[a["caption_position"]]:
@@ -254,12 +268,12 @@ def build(answer, store, reviews, shots):
     return {
         "지시서": f"맛집 숏폼 편집 지시서 v1 - {store['가게이름']}",
         "입력": {**{k: v for k, v in store.items() if k != "번역표"}, "손님_감상평": reviews, "영상_폴더": "영상"},
-        "언어": list(LANGS),
+        "언어": list(langs),
         "전체_길이": total,
         "상단": {"제목": store["지역_영문"], "박스": clean(answer["top_box"]["ko"]),
-                 "박스_언어별": {k: clean(answer["top_box"][k]) for k in LANGS}},
+                 "박스_언어별": {k: clean(answer["top_box"][k]) for k in langs}},
         "스타일": {"설명문구_크기": 68},
-        "자막_문장": [{k: clean(s[k]) for k in LANGS} for s in answer["sentences"]],
+        "자막_문장": [{k: clean(s[k]) for k in langs} for s in answer["sentences"]],
         "장면": scenes,
         "클로징": {**source(closing, CLOSING_SECONDS), "초": CLOSING_SECONDS, "문구": CLOSING["ko"], "문구_언어별": CLOSING,
                  "가게이름": f"{store['지역']} <{store['가게이름']}>",

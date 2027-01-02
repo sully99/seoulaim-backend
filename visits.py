@@ -31,6 +31,8 @@ create table if not exists visits (
 create index if not exists visits_device on visits (device, created_at);
 create table if not exists pin_failures (store_id text not null, device text not null, at timestamptz not null default now());
 create index if not exists pin_failures_store on pin_failures (store_id, at);
+create table if not exists kakao_tokens (kakao_id bigint primary key, access_token text not null, refresh_token text not null, expires_at timestamptz not null);
+create table if not exists kakao_sessions (session_hash text primary key, kakao_id bigint not null references kakao_tokens(kakao_id), created_at timestamptz not null default now());
 """
 TODAY = "(now() at time zone 'Asia/Seoul')::date"
 
